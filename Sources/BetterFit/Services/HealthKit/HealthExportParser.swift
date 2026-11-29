@@ -17,6 +17,7 @@ import FoundationXML
 /// Numeric workout and record measurements that are negative or non-finite
 /// are treated as missing without discarding their metadata. Non-numeric
 /// record values remain available as category strings.
+/// Workout duration and distance conversions that overflow are also missing.
 ///
 /// Example shape:
 ///
@@ -118,30 +119,34 @@ public enum HealthExportParser {
 
     static func normaliseDuration(value: Double?, unit: String?) -> TimeInterval? {
         guard let value else { return nil }
+        let seconds: Double
         switch unit?.lowercased() {
         case "min":
-            return value * 60
+            seconds = value * 60
         case "hr", "h":
-            return value * 3600
+            seconds = value * 3600
         case "s", "sec", nil:
-            return value
+            seconds = value
         default:
             return nil
         }
+        return seconds.isFinite ? seconds : nil
     }
 
     static func normaliseDistanceToMetres(value: Double?, unit: String?) -> Double? {
         guard let value else { return nil }
+        let metres: Double
         switch unit?.lowercased() {
         case "km":
-            return value * 1000
+            metres = value * 1000
         case "mi":
-            return value * 1609.344
+            metres = value * 1609.344
         case "m", nil:
-            return value
+            metres = value
         default:
             return nil
         }
+        return metres.isFinite ? metres : nil
     }
 
     static func normaliseEnergyToKilocalories(value: Double?, unit: String?) -> Double? {

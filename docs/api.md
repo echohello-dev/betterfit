@@ -136,6 +136,12 @@ workout totals for active energy and distance. Missing metrics become CSV blanks
 or omitted JSON fields, while measured zero remains zero. Dates use UTC ISO 8601.
 CSV text containing commas, quotes or line breaks is quoted and escaped.
 
+Workout duration and distance unit conversions that overflow to infinity are
+treated as missing. Child distance statistics retain their raw finite values and
+units, while `sumMetres` returns nil on overflow. Distance summaries then fall
+back to a supported cycling statistic or workout total as usual. Measured zero
+and large values that remain finite after conversion are preserved.
+
 | CSV column | JSON key | Unit or meaning |
 | --- | --- | --- |
 | `activity_type` | `activityType` | Raw workout activity type |

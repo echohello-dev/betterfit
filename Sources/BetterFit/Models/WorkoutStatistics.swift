@@ -92,21 +92,23 @@ public struct WorkoutStatistics: Codable, Equatable, Sendable {
     }
 
     /// Sum expressed in metres, or nil when this is not a distance statistic
-    /// or the unit cannot be normalised.
+    /// or the unit cannot be normalised to a finite value.
     public var sumMetres: Double? {
         guard kind == .distanceWalkingRunning || kind == .distanceCycling, let sum else {
             return nil
         }
+        let metres: Double
         switch unit?.lowercased() {
         case "km":
-            return sum * 1000
+            metres = sum * 1000
         case "mi":
-            return sum * 1609.344
+            metres = sum * 1609.344
         case "m", nil:
-            return sum
+            metres = sum
         default:
             return nil
         }
+        return metres.isFinite ? metres : nil
     }
 }
 
@@ -121,7 +123,8 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
     public var startDate: Date?
     public var endDate: Date?
     /// Duration in seconds, normalised from the export duration and unit.
-    /// Nil when the export has an explicitly unsupported duration unit.
+    /// Nil when the export has an explicitly unsupported duration unit or
+    /// conversion to seconds overflows.
     public var duration: TimeInterval?
     /// Total energy burned in kilocalories as written on the workout element.
     public var totalEnergyBurned: Double?
