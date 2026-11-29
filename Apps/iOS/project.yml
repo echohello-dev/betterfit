@@ -35,6 +35,9 @@ targets:
         SUPABASE_URL: $(BETTERFIT_SUPABASE_URL)
         SUPABASE_ANON_KEY: $(BETTERFIT_SUPABASE_ANON_KEY)
         UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
