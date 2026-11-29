@@ -164,22 +164,22 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
 
     // MARK: - Per-Workout Summaries
 
-    /// Active energy in kilocalories. Prefers the child statistic, then
+    /// Active energy in kilocalories. Prefers the first usable child statistic, then
     /// falls back to the total written on the workout element.
     public var activeEnergyKilocalories: Double? {
-        statistic(for: .activeEnergy)?.sumKilocalories ?? totalEnergyBurned
+        summaryValue(for: .activeEnergy, value: \.sumKilocalories) ?? totalEnergyBurned
     }
 
     /// Basal energy in kilocalories, when present.
     public var basalEnergyKilocalories: Double? {
-        statistic(for: .basalEnergy)?.sumKilocalories
+        summaryValue(for: .basalEnergy, value: \.sumKilocalories)
     }
 
-    /// Distance in metres. Prefers the walking or running distance
-    /// statistic, then cycling, then the workout total.
+    /// Distance in metres. Prefers the first usable walking or running distance
+    /// statistic, then the first usable cycling statistic, then the workout total.
     public var distanceMetres: Double? {
-        if let value = statistic(for: .distanceWalkingRunning)?.sumMetres { return value }
-        if let value = statistic(for: .distanceCycling)?.sumMetres { return value }
+        if let value = summaryValue(for: .distanceWalkingRunning, value: \.sumMetres) { return value }
+        if let value = summaryValue(for: .distanceCycling, value: \.sumMetres) { return value }
         return totalDistance
     }
 
@@ -190,29 +190,36 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
 
     /// Average heart rate in beats per minute. Requires count/min or an omitted unit.
     public var averageHeartRate: Double? {
-        statistic(for: .heartRate, unit: "count/min")?.average
+        summaryValue(for: .heartRate, unit: "count/min", value: \.average)
     }
 
     /// Minimum heart rate in beats per minute. Requires count/min or an omitted unit.
     public var minimumHeartRate: Double? {
-        statistic(for: .heartRate, unit: "count/min")?.minimum
+        summaryValue(for: .heartRate, unit: "count/min", value: \.minimum)
     }
 
     /// Maximum heart rate in beats per minute. Requires count/min or an omitted unit.
     public var maximumHeartRate: Double? {
-        statistic(for: .heartRate, unit: "count/min")?.maximum
+        summaryValue(for: .heartRate, unit: "count/min", value: \.maximum)
     }
 
     /// Step count summed over the workout. Requires count or an omitted unit.
     public var stepCount: Double? {
-        statistic(for: .stepCount, unit: "count")?.sum
+        summaryValue(for: .stepCount, unit: "count", value: \.sum)
     }
 
-    // MARK: - Unit Validation
+    // MARK: - Summary Selection
 
-    private func statistic(for kind: WorkoutStatistics.Kind, unit: String) -> WorkoutStatistics? {
-        guard let statistic = statistic(for: kind) else { return nil }
-        guard statistic.unit == nil || statistic.unit?.lowercased() == unit else { return nil }
-        return statistic
+    /// Select each metric independently without changing raw statistic lookup.
+    private func summaryValue(
+        for kind: WorkoutStatistics.Kind,
+        unit: String? = nil,
+        value: (WorkoutStatistics) -> Double?
+    ) -> Double? {
+        for statistic in statistics where statistic.kind == kind {
+            if let unit, let actualUnit = statistic.unit, actualUnit.lowercased() != unit { continue }
+            if let result = value(statistic) { return result }
+        }
+        return nil
     }
 }
