@@ -756,6 +756,17 @@ A top-level record from the export. Quantity records carry a numeric `value`. Ca
 
 `HealthExport` holds `workouts` and `records` together, with `records(of:)` to filter records by kind.
 
+The XML parser treats negative and non-finite numeric record values as missing,
+while preserving the record and its metadata. Missing, empty and malformed
+numbers do not contribute to daily metrics. Non-numeric strings remain in
+`categoryValue`, including named sleep stages, and numeric sleep categories
+remain available. Measured zero stays zero. Invalid samples do not alter totals
+or averages, or replace the latest valid resting heart rate or body mass sample.
+Days with no valid measurements retain missing metrics in CSV and JSON exports.
+This validation applies when parsing XML; records constructed or mutated directly
+do not validate their numeric properties, and conversion or aggregation overflow
+is not checked.
+
 Record conversion helpers accept energy in kcal, cal, kJ or J, distance in m,
 km or mi, and body mass in kg, g or lb, without regard to case. Omitted units
 retain the defaults of kcal, metres and kilograms. Empty or unsupported units
