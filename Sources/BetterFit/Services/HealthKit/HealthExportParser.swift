@@ -14,8 +14,9 @@ import FoundationXML
 /// top-level `Record` elements for steps, heart rate, energy, distance,
 /// body mass, and sleep. `ActivitySummary` elements retain daily activity ring
 /// totals and goals separately from the individual records.
-/// Workout measurements that are negative, non-finite, or not numeric are
-/// treated as missing without discarding the workout or statistic.
+/// Numeric workout and record measurements that are negative or non-finite
+/// are treated as missing without discarding their metadata. Non-numeric
+/// record values remain available as category strings.
 ///
 /// Example shape:
 ///
@@ -265,7 +266,7 @@ private final class Delegate: NSObject, XMLParserDelegate {
             creationDate: HealthExportParser.parseHealthDate(attributes["creationDate"]),
             startDate: HealthExportParser.parseHealthDate(attributes["startDate"]),
             endDate: HealthExportParser.parseHealthDate(attributes["endDate"]),
-            value: numericValue,
+            value: nonnegativeNumber(rawValue),
             categoryValue: numericValue == nil ? rawValue : nil
         )
     }
