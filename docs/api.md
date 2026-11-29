@@ -136,6 +136,15 @@ workout totals for active energy and distance. Missing metrics become CSV blanks
 or omitted JSON fields, while measured zero remains zero. Dates use UTC ISO 8601.
 CSV text containing commas, quotes or line breaks is quoted and escaped.
 
+When a workout contains repeated statistics of the same type, each summary metric
+uses the first usable value in export order. Entries with unsupported units,
+missing or rejected numeric fields, or overflowing distance conversions do not
+hide later usable entries. Heart-rate average, minimum and maximum are selected
+independently. Values are not added across duplicate statistics. Distance still
+prefers walking/running statistics, then cycling statistics, then the workout
+total. Raw `statistics` and `statistic(for:)` retain their original order and
+values; the latter returns the first matching entry even if unusable in summaries.
+
 Workout duration and distance unit conversions that overflow to infinity are
 treated as missing. Child distance statistics retain their raw finite values and
 units, while `sumMetres` returns nil on overflow. Distance summaries then fall
