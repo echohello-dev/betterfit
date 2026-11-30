@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/echohello-dev/betterfit/compare/v1.9.0...v1.10.0) (2026-11-30)
+
+
+### Features
+
+* adapt planned workouts around recent muscle regions ([#111](https://github.com/echohello-dev/betterfit/issues/111)) ([4d18a11](https://github.com/echohello-dev/betterfit/commit/4d18a11dbc2c760a5995bc0ba006523d2a02214b))
+
 ## [1.9.0](https://github.com/echohello-dev/betterfit/compare/v1.8.0...v1.9.0) (2026-11-30)
 
 
