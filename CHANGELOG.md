@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.8.0](https://github.com/echohello-dev/betterfit/compare/v1.7.0...v1.8.0) (2026-11-29)
+
+
+### Features
+
+* prepare signed TestFlight beta archives ([#96](https://github.com/echohello-dev/betterfit/issues/96)) ([416330a](https://github.com/echohello-dev/betterfit/commit/416330af03056d02baa74993e39ea10d41c87a11))
+
+
+### Bug Fixes
+
+* **health:** reject invalid numeric record measurements ([#98](https://github.com/echohello-dev/betterfit/issues/98)) ([5680027](https://github.com/echohello-dev/betterfit/commit/56800275d22b92d0173e65fd9173a417257f1578))
+* **health:** reject overflowing workout unit conversions ([#101](https://github.com/echohello-dev/betterfit/issues/101)) ([55c4b69](https://github.com/echohello-dev/betterfit/commit/55c4b69b0f8adba22432b22655cc98819bcbc6c3))
+* **health:** select first usable workout statistic values ([#103](https://github.com/echohello-dev/betterfit/issues/103)) ([c671479](https://github.com/echohello-dev/betterfit/commit/c6714799397d854def72399090d5502d6ec0f5ce))
+* **ios:** declare SwiftUI scene lifecycle for release builds ([#99](https://github.com/echohello-dev/betterfit/issues/99)) ([cb4f60b](https://github.com/echohello-dev/betterfit/commit/cb4f60bb4bf6a3d59815fe1361e4d77246e539f4))
+* preserve recovery time across body map reads ([#94](https://github.com/echohello-dev/betterfit/issues/94)) ([11a0742](https://github.com/echohello-dev/betterfit/commit/11a0742851d528229547ca146a48d35bf46b83d2))
+
 ## [1.7.0](https://github.com/echohello-dev/betterfit/compare/v1.6.1...v1.7.0) (2026-11-16)
 
 
