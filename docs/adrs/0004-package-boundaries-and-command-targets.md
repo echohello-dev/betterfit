@@ -58,6 +58,7 @@ Known gaps:
 
 ## References
 
+- PR: https://github.com/echohello-dev/betterfit/pull/112
 - Issue: https://github.com/echohello-dev/betterfit/issues/107
 - Related ADR: [0002: Consolidate Exercise Templates in Swift Library](0002-exercise-templates-in-library.md)
 - Related docs: [API Reference](../api.md), [Package boundaries issue](https://github.com/echohello-dev/betterfit/issues/3)
