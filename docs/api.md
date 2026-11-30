@@ -67,6 +67,37 @@ without an eligible alternative retain their original exercise, which may still
 require unavailable equipment. Returns nil if the first scheduled template cannot
 be resolved. The no-argument overload continues to use generated alternatives.
 
+##### `getRecommendedWorkout(from:avoidingRegionsTrainedSince:asOf:) -> Workout?`
+```swift
+public func getRecommendedWorkout(
+    from catalogue: [Exercise],
+    avoidingRegionsTrainedSince cutoff: Date,
+    asOf date: Date = Date()
+) -> Workout?
+```
+Opt in to recovery adaptation using the facade's workout history. First applies
+the existing catalogue equipment swaps, then replaces entries targeting any body
+region trained between `cutoff` and `date`, inclusive. Muscle groups use the body
+map's regions, so training biceps also avoids triceps and forearms in the arms
+region. Future workouts and workouts older than the cutoff are ignored.
+
+The caller chooses the cutoff for the last N days. This window defines which
+regions to avoid; the method does not select a rest duration or consult the live
+body map's fatigue score. History is read from the current in-memory snapshot,
+including persisted workouts after startup loading has completed.
+
+Each affected entry uses the first catalogue exercise with non-empty muscle
+groups, available equipment and no avoided region. Entries without a match stay
+unchanged and are never dropped. No history or an inverted window leaves the
+equipment-adjusted workout unchanged. Unaffected entries, order, targets, stored
+plans, templates, history and recovery data are preserved. Existing recommendation
+overloads retain their behaviour, including nil for an unresolved first template.
+
+Supply a catalogue suitable for substitution across muscle regions. Catalogue
+order determines preference; this method does not establish movement equivalence
+or adjust sets, repetitions or loads for a different exercise. No app UI uses
+this opt-in overload yet.
+
 ##### `processMotionData(_:) -> TrackingEvent?`
 ```swift
 public func processMotionData(_ data: MotionData) -> TrackingEvent?
