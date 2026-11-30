@@ -58,33 +58,17 @@ final class AdjustSetsUITests: XCTestCase {
 
         // The first planned exercise is marked as the focus row; tapping it
         // opens the exercise detail (set editor) sheet.
-        let focusRow = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Focus exercise'")
-        ).firstMatch
-        XCTAssertTrue(
-            focusRow.waitForExistence(timeout: 3),
-            "First planned exercise should be marked as the focus exercise")
-        focusRow.tap()
-
-        let sheetTitle = app.navigationBars["Exercise Details"].firstMatch
-        let setEditor = app.staticTexts["Tap a value to edit"]
-        XCTAssertTrue(
-            sheetTitle.waitForExistence(timeout: 3) || setEditor.waitForExistence(timeout: 2),
-            "Tapping an exercise row should open its detail sheet")
+        openExerciseDetailSheet()
     }
 
     func testExerciseDetailShowsSetControls() throws {
         navigateToPlan()
 
-        let focusRow = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Focus exercise'")
-        ).firstMatch
-        XCTAssertTrue(focusRow.waitForExistence(timeout: 3))
-        focusRow.tap()
+        openExerciseDetailSheet()
 
         // Set editor: sets section with editable kg/reps columns and save controls
         XCTAssertTrue(
-            app.staticTexts["Sets"].waitForExistence(timeout: 3),
+            app.staticTexts["Sets"].waitForExistence(timeout: 5),
             "Detail sheet should list the sets section")
         XCTAssertTrue(app.staticTexts["Tap a value to edit"].exists, "Set editor should be editable")
         XCTAssertTrue(app.staticTexts["KG"].exists, "Set editor should show the weight column")
@@ -143,5 +127,26 @@ final class AdjustSetsUITests: XCTestCase {
                 NSPredicate(format: "label CONTAINS[c] 'The work'")
             ).firstMatch.waitForExistence(timeout: 3),
             "Workout tab should load today's plan")
+    }
+
+    /// Taps the focus exercise row and waits for the detail sheet to open.
+    ///
+    /// The sheet starts an auto-playing demo video, so its first render takes
+    /// longer than the plan screen behind it. Wait for the sheet before the
+    /// tests assert on its contents.
+    private func openExerciseDetailSheet() {
+        let focusRow = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS 'Focus exercise'")
+        ).firstMatch
+        XCTAssertTrue(
+            focusRow.waitForExistence(timeout: 5),
+            "First planned exercise should be marked as the focus exercise")
+        focusRow.tap()
+
+        let sheetTitle = app.navigationBars["Exercise Details"].firstMatch
+        let setEditor = app.staticTexts["Tap a value to edit"]
+        XCTAssertTrue(
+            sheetTitle.waitForExistence(timeout: 10) || setEditor.waitForExistence(timeout: 5),
+            "Tapping an exercise row should open its detail sheet")
     }
 }
