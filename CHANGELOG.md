@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/echohello-dev/betterfit/compare/v1.8.0...v1.9.0) (2026-11-30)
+
+
+### Features
+
+* add health summary command for Apple Health exports ([#105](https://github.com/echohello-dev/betterfit/issues/105)) ([895a2bc](https://github.com/echohello-dev/betterfit/commit/895a2bc8cd222e32b5787fdbc418a3dc24d4a994))
+
 ## [1.8.0](https://github.com/echohello-dev/betterfit/compare/v1.7.0...v1.8.0) (2026-11-29)
 
 
