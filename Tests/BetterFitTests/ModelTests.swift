@@ -2,6 +2,24 @@ import XCTest
 @testable import BetterFit
 
 final class ModelTests: XCTestCase {
+    func testAuthenticatedUserPreservesAccountIDAndOptionalEmail() {
+        let id = UUID()
+        let date = Date(timeIntervalSince1970: 0)
+
+        for email in [nil, "athlete@example.com"] {
+            let user = AuthenticatedUser(.init(
+                id: id,
+                appMetadata: [:],
+                userMetadata: [:],
+                aud: "authenticated",
+                email: email,
+                createdAt: date,
+                updatedAt: date
+            ))
+            XCTAssertEqual(user, AuthenticatedUser(id: id, email: email))
+        }
+    }
+
     
     func testExerciseCreation() {
         let exercise = Exercise(

@@ -15,7 +15,7 @@ Rules that drift into the command cannot be covered by `mise run test`, because 
 
 The library owns the rules, the command owns the process, and the apps depend on the library alone.
 
-**1. The library product owns every rule and value type.** `Sources/BetterFit` holds the models, the feature managers and the services, including the Apple Health export parser and the training report. The report builds its own text, CSV and JSON output, so every consumer renders the same values the same way. The library imports Foundation, Supabase, PostgREST and FoundationXML only, which keeps it independent of UI frameworks and usable from the iOS app, the watchOS app and a command.
+**1. The library product owns every rule and value type.** `Sources/BetterFit` holds the models, the feature managers and the services, including the Apple Health export parser and the training report. The report builds its own text, CSV and JSON output, so every consumer renders the same values the same way. The library stays independent of UI frameworks so the iOS app, watchOS app and command can use it.
 
 **2. A command target owns argument handling, file access and process exit codes.** `Sources/HealthSummaryCLI` parses `--weeks`, `--format` and `--help`, reads the export file from disk, and exits 0 on success, 1 on a failure and 2 when no file is given. Every value it prints comes from the library. The command decides nothing that a test would need to cover.
 
@@ -57,9 +57,9 @@ Negative trade-offs:
 - The library's public surface grows to serve the command as well as the apps.
 - A fault in the command shell itself is only caught by running the binary, not by `mise run test`.
 
-Known gaps:
-
-- The iOS app imports the Supabase `Auth` module directly to read the signed-in user, because `AuthService.user` is typed as `Any?`. That leaks an external module past the library and is tracked as a follow-up slice.
+The iOS app reads account identity through the library's `AuthenticatedUser`
+value. The library owns the Supabase client and shares the authenticated session
+with its persistence service.
 
 ## References
 

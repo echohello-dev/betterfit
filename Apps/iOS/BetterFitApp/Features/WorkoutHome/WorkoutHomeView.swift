@@ -1,4 +1,3 @@
-import Auth
 import BetterFit
 import SwiftUI
 #if canImport(UIKit)
@@ -15,7 +14,7 @@ struct WorkoutHomeView: View {
     let healthKitManager: HealthKitManager?
     let planManager: WorkoutPlanManager?
     let isGuest: Bool
-    let user: Auth.User?
+    let user: AuthenticatedUser?
     let demoModeOverride: Bool?
     var onSearch: () -> Void = {}
     var onProfile: () -> Void = {}
@@ -55,7 +54,7 @@ struct WorkoutHomeView: View {
         healthKitManager: HealthKitManager? = nil,
         planManager: WorkoutPlanManager? = nil,
         isGuest: Bool = false,
-        user: Auth.User? = nil,
+        user: AuthenticatedUser? = nil,
         demoMode: Bool? = nil,
         onSearch: @escaping () -> Void = {},
         onProfile: @escaping () -> Void = {}

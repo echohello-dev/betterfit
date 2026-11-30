@@ -3,8 +3,6 @@ import SwiftUI
 
 @main
 struct BetterFitApp: App {
-    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
     @StateObject private var authService: AuthService
     @State private var betterFit: BetterFit?
     @State private var showSignIn = false
@@ -19,6 +17,7 @@ struct BetterFitApp: App {
     private let config: AppConfiguration
     private let isUITesting: Bool
     private let isDemoMode: Bool
+    private let authRedirectURL = URL(string: "betterfit://auth/callback")!
 
     init() {
         // Check for UI testing and demo mode
@@ -93,8 +92,7 @@ struct BetterFitApp: App {
                                 // Supabase not configured - ignore sign in attempt
                                 return
                             }
-                            try await authService.signInWithGoogle()
-                            // OAuth flow opens in browser, redirect handled by AppDelegate
+                            try await authService.signInWithGoogle(redirectTo: authRedirectURL)
                         },
                         onGuestMode: {
                             authService.continueAsGuest()
@@ -161,8 +159,7 @@ struct BetterFitApp: App {
                             },
                             onGoogleSignIn: {
                                 guard config.isSupabaseConfigured else { return }
-                                try await authService.signInWithGoogle()
-                                // OAuth flow opens in browser, redirect handled by AppDelegate
+                                try await authService.signInWithGoogle(redirectTo: authRedirectURL)
                             },
                             onGuestMode: {
                                 authService.continueAsGuest()
@@ -200,21 +197,23 @@ struct BetterFitApp: App {
                     initializeBetterFitWithLocalPersistence()
                     hasCompletedOnboarding = true
                 } else {
-                    // Setup auth state listener for Supabase-enabled builds
-                    authService.setupAuthStateListener()
-
                     // Initialize BetterFit based on auth state
                     if authService.isAuthenticated {
                         initializeBetterFitWithSupabasePersistence()
-                        hasCompletedOnboarding = true
-                    } else if authService.isGuest {
-                        initializeBetterFitWithLocalPersistence()
-                        hasCompletedOnboarding = true
                     } else {
-                        // Not authenticated and Supabase is configured
-                        // Show sign in screen by keeping hasCompletedOnboarding = false
-                        // or explicitly set showSignIn = true
-                        showSignIn = true
+                        initializeBetterFitWithLocalPersistence()
+                    }
+                    hasCompletedOnboarding = true
+                    await authService.listenForSessionChanges()
+                }
+            }
+            .onOpenURL { url in
+                guard url.scheme == authRedirectURL.scheme else { return }
+                Task {
+                    do {
+                        try await authService.handleOAuthCallback(url: url)
+                    } catch {
+                        print("Failed to handle OAuth callback: \(error)")
                     }
                 }
             }
@@ -237,7 +236,7 @@ struct BetterFitApp: App {
     }
 
     private func initializeBetterFitWithSupabasePersistence() {
-        let supabasePersistence = SupabasePersistenceService(supabaseClient: authService.client)
+        let supabasePersistence = authService.makePersistenceService()
         betterFit = BetterFit(persistenceService: supabasePersistence)
     }
 
@@ -255,7 +254,7 @@ struct BetterFitApp: App {
             guard !workouts.isEmpty else { return }
 
             // Migrate to Supabase
-            let supabasePersistence = SupabasePersistenceService(supabaseClient: authService.client)
+            let supabasePersistence = authService.makePersistenceService()
 
             // Migrate workouts
             for workout in workouts {
