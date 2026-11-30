@@ -98,6 +98,30 @@ order determines preference; this method does not establish movement equivalence
 or adjust sets, repetitions or loads for a different exercise. No app UI uses
 this opt-in overload yet.
 
+##### Workout recommendation with a weekly duration comparison
+
+Pass one export's weekly summaries and the same calendar to compare the
+previous calendar week's recorded workout duration with a target in seconds.
+
+```swift
+let recommendation = betterFit.getRecommendedWorkout(
+    from: exerciseCatalogue,
+    weeklySummaries: export.weeklyTrainingSummaries(calendar: calendar),
+    weeklyTargetSeconds: weeklyTargetSeconds,
+    calendar: calendar,
+    asOf: date
+)
+```
+
+`WorkoutRecommendation` contains the catalogue-based `workout` and optional
+`trainingDuration` comparison. Pass `avoidingRegionsTrainedSince:` to apply
+the existing recovery substitution using the same evaluation date.
+The comparison exposes `weekStart`, `recordedSeconds`, `targetSeconds` and
+`metTarget`, which is true at or above the target. A measured zero is
+included. A missing week, missing or invalid duration, or non-positive or
+non-finite target omits the comparison. If there is no recommended workout,
+the method returns nil.
+
 ##### `processMotionData(_:) -> TrackingEvent?`
 ```swift
 public func processMotionData(_ data: MotionData) -> TrackingEvent?
