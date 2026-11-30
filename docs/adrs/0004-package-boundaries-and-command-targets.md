@@ -30,6 +30,12 @@ Guardrails for future work:
 - Keep UI frameworks out of the library. A rule that needs SwiftUI belongs in the app.
 - Do not import a command target from an app, and do not put app code in the library.
 
+`mise run check:boundaries` checks the resolved XcodeGen app dependencies, app
+imports of executable targets from the SwiftPM manifest, and UI framework imports
+in the library. It requires XcodeGen and Swift, runs in the iOS CI job on every PR,
+and does not generate an Xcode project or resolve package dependencies. Fixture
+tests for the check run with `mise run test`.
+
 ## Alternatives considered
 
 **Keep the report rules in the command.** Rejected. The rules would leave the library, the iOS app could not reuse the report, and the behaviour would sit outside the test suite.
@@ -54,7 +60,6 @@ Negative trade-offs:
 Known gaps:
 
 - The iOS app imports the Supabase `Auth` module directly to read the signed-in user, because `AuthService.user` is typed as `Any?`. That leaks an external module past the library and is tracked as a follow-up slice.
-- Nothing checks the boundary in CI yet, so the decision relies on review.
 
 ## References
 
