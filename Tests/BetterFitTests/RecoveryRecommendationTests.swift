@@ -127,6 +127,93 @@ struct RecoveryRecommendationTests {
         #expect(recommend(betterFit, catalogue: [squat]) == nil)
     }
 
+    // MARK: - Imported Training Duration
+
+    @Test func comparesExportedDurationAcrossDaylightSavingAndUsesRequestedRecovery() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        calendar.firstWeekday = 1
+        let formatter = ISO8601DateFormatter()
+        let evaluation = try #require(formatter.date(from: "2026-03-15T07:10:00Z"))
+        let previousWeekStart = try #require(formatter.date(from: "2026-03-08T08:00:00Z"))
+        let export = try HealthExportParser.parseExport(xml: """
+            <HealthData>
+              <Workout workoutActivityType="Running" duration="90" durationUnit="min"
+                       startDate="2026-03-07 10:00:00 -0800"/>
+              <Workout workoutActivityType="Running" duration="30" durationUnit="min"
+                       startDate="2026-03-08 10:00:00 -0700"/>
+              <Workout workoutActivityType="Cycling" duration="45" durationUnit="min"
+                       startDate="2026-03-15 00:00:00 -0700"/>
+            </HealthData>
+            """)
+        let betterFit = try makeBetterFit()
+        record(curl, at: evaluation, in: betterFit)
+        let result = try #require(betterFit.getRecommendedWorkout(
+            from: [squat], weeklySummaries: export.weeklyTrainingSummaries(calendar: calendar),
+            weeklyTargetSeconds: 1800, calendar: calendar, asOf: evaluation,
+            avoidingRegionsTrainedSince: evaluation
+        ))
+        let comparison = try #require(result.trainingDuration)
+
+        #expect(result.workout.exercises.map(\.exercise) == [squat])
+        #expect(comparison.weekStart == previousWeekStart)
+        #expect(comparison.recordedSeconds == 1800)
+        #expect(comparison.targetSeconds == 1800)
+        #expect(comparison.metTarget)
+    }
+
+    @Test(arguments: [nil, 0, -1, .infinity, .nan] as [Double?])
+    func keepsMeasuredZeroAndOmitsInvalidOrMissingDuration(_ duration: Double?) throws {
+        let betterFit = try makeBetterFit()
+        let calendar = Calendar(identifier: .iso8601)
+        let previousWeek = try #require(calendar.date(byAdding: .weekOfYear, value: -1, to: date))
+        let weekStart = try #require(calendar.dateInterval(of: .weekOfYear, for: previousWeek)?.start)
+        let result = try #require(betterFit.getRecommendedWorkout(
+            from: [squat], weeklySummaries: [.init(weekStart: weekStart, totalDuration: duration)],
+            weeklyTargetSeconds: 1800, calendar: calendar, asOf: date
+        ))
+
+        #expect(result.workout.exercises.map(\.exercise) == [extensionExercise])
+        if duration == 0 {
+            #expect(result.trainingDuration?.recordedSeconds == 0)
+            #expect(result.trainingDuration?.metTarget == false)
+        } else {
+            #expect(result.trainingDuration == nil)
+        }
+    }
+
+    @Test(arguments: [0.0, -1, .infinity, .nan])
+    func omitsComparisonForInvalidTarget(_ target: Double) throws {
+        let betterFit = try makeBetterFit()
+        let calendar = Calendar(identifier: .iso8601)
+        let previousWeek = try #require(calendar.date(byAdding: .weekOfYear, value: -1, to: date))
+        let weekStart = try #require(calendar.dateInterval(of: .weekOfYear, for: previousWeek)?.start)
+        let result = try #require(betterFit.getRecommendedWorkout(
+            from: [squat], weeklySummaries: [.init(weekStart: weekStart, totalDuration: 1800)],
+            weeklyTargetSeconds: target, calendar: calendar, asOf: date
+        ))
+
+        #expect(result.workout.exercises.map(\.exercise) == [extensionExercise])
+        #expect(result.trainingDuration == nil)
+    }
+
+    @Test func skipsOlderSummariesAndRequiresARecommendedWorkout() throws {
+        let betterFit = try makeBetterFit()
+        let calendar = Calendar(identifier: .iso8601)
+        let olderWeek = try #require(calendar.date(byAdding: .weekOfYear, value: -2, to: date))
+        let weekStart = try #require(calendar.dateInterval(of: .weekOfYear, for: olderWeek)?.start)
+        let summaries = [WeeklyTrainingSummary(weekStart: weekStart, totalDuration: 1800)]
+        let result = try #require(betterFit.getRecommendedWorkout(
+            from: [], weeklySummaries: summaries, weeklyTargetSeconds: 1800, calendar: calendar, asOf: date
+        ))
+        #expect(result.trainingDuration == nil)
+        let plan = try #require(betterFit.planManager.getActivePlan())
+        betterFit.planManager.removePlan(plan.id)
+        #expect(betterFit.getRecommendedWorkout(
+            from: [], weeklySummaries: summaries, weeklyTargetSeconds: 1800, calendar: calendar, asOf: date
+        ) == nil)
+    }
+
     // MARK: - Fixtures
 
     private func recommend(_ betterFit: BetterFit, catalogue: [Exercise]) -> Workout? {
