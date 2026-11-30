@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A trimmed Apple Health export with two weeks of workouts, used to smoke test
+  the health-summary command:
+
+    swift run health-summary scripts/samples/health-export-sample.xml
+-->
+<HealthData locale="en_US">
+    <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Apple Watch" unit="count" creationDate="2026-04-20 06:00:00 +0000" startDate="2026-04-20 06:00:00 +0000" endDate="2026-04-20 07:00:00 +0000" value="8421"/>
+    <Record type="HKQuantityTypeIdentifierBodyMass" sourceName="Health" unit="kg" creationDate="2026-04-20 07:10:00 +0000" startDate="2026-04-20 07:10:00 +0000" endDate="2026-04-20 07:10:00 +0000" value="78.4"/>
+    <ActivitySummary dateComponents="2026-04-20" activeEnergyBurned="510" activeEnergyBurnedGoal="600" activeEnergyBurnedUnit="kcal" appleExerciseTime="42" appleExerciseTimeGoal="30" appleStandHours="11" appleStandHoursGoal="12"/>
+    <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="42" durationUnit="min" totalDistance="7.4" totalDistanceUnit="km" totalEnergyBurned="420" totalEnergyBurnedUnit="kcal" sourceName="Apple Watch" sourceVersion="11.5" creationDate="2026-04-13 07:45:00 +0000" startDate="2026-04-13 07:00:00 +0000" endDate="2026-04-13 07:42:00 +0000">
+        <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-04-13 07:00:00 +0000" endDate="2026-04-13 07:42:00 +0000" sum="420" unit="kcal"/>
+        <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" startDate="2026-04-13 07:00:00 +0000" endDate="2026-04-13 07:42:00 +0000" sum="7.4" unit="km"/>
+        <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="2026-04-13 07:00:00 +0000" endDate="2026-04-13 07:42:00 +0000" average="148" minimum="112" maximum="176" unit="count/min"/>
+    </Workout>
+    <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="55" durationUnit="min" totalEnergyBurned="310" totalEnergyBurnedUnit="kcal" sourceName="BetterFit" sourceVersion="1.0" creationDate="2026-04-15 18:05:00 +0000" startDate="2026-04-15 17:05:00 +0000" endDate="2026-04-15 18:00:00 +0000">
+        <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-04-15 17:05:00 +0000" endDate="2026-04-15 18:00:00 +0000" sum="310" unit="kcal"/>
+    </Workout>
+    <Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="68" durationUnit="min" totalDistance="28.5" totalDistanceUnit="km" totalEnergyBurned="640" totalEnergyBurnedUnit="kcal" sourceName="Apple Watch" sourceVersion="11.5" creationDate="2026-04-20 06:52:00 +0000" startDate="2026-04-20 06:10:00 +0000" endDate="2026-04-20 07:18:00 +0000">
+        <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-04-20 06:10:00 +0000" endDate="2026-04-20 07:18:00 +0000" sum="640" unit="kcal"/>
+        <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceCycling" startDate="2026-04-20 06:10:00 +0000" endDate="2026-04-20 07:18:00 +0000" sum="28.5" unit="km"/>
+        <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="2026-04-20 06:10:00 +0000" endDate="2026-04-20 07:18:00 +0000" average="139" minimum="104" maximum="163" unit="count/min"/>
+    </Workout>
+</HealthData>

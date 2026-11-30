@@ -11,7 +11,10 @@ let package = Package(
     products: [
         .library(
             name: "BetterFit",
-            targets: ["BetterFit"])
+            targets: ["BetterFit"]),
+        .executable(
+            name: "health-summary",
+            targets: ["HealthSummaryCLI"])
     ],
     dependencies: [
         .package(url: "https://github.com/supabase/supabase-swift.git", from: "2.39.0")
@@ -24,6 +27,9 @@ let package = Package(
                 .product(name: "Auth", package: "supabase-swift"),
                 .product(name: "PostgREST", package: "supabase-swift"),
             ]),
+        .executableTarget(
+            name: "HealthSummaryCLI",
+            dependencies: ["BetterFit"]),
         .testTarget(
             name: "BetterFitTests",
             dependencies: ["BetterFit"]),
