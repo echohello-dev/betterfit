@@ -884,3 +884,6 @@ swift run health-summary export.xml --weeks 4 --format csv
 The command prints the text report by default, or the weekly summaries as CSV
 or JSON. It exits with 1 for an unreadable file, an unparsable export or an
 invalid option, and with 2 when no file is given.
+
+What the library, the command and the apps each own is recorded in
+[ADR 0004](adrs/0004-package-boundaries-and-command-targets.md).

@@ -42,3 +42,5 @@ Keep a simple list below. Add new ADRs at the bottom.
 
 - [0001: Supabase for Authentication and Data Persistence](0001-supabase-auth-and-persistence.md) – Multi-platform auth (Apple Sign In) + PostgreSQL persistence, enabling guest mode and future Android/Web expansion.
 - [0002: Consolidate Exercise Templates in Swift Library](0002-exercise-templates-in-library.md) – Single source of truth for exercise templates shared across iOS and watchOS apps.
+- [0003: API Mocking Strategy for Testing](0003-api-mocking-strategy.md) - Layered Swift-native mocking, with local Supabase for development, protocol abstraction for unit tests and launch arguments for UI tests.
+- [0004: Package Boundaries and Command Targets](0004-package-boundaries-and-command-targets.md) - The library owns the rules, a command target owns the process, and the apps depend on the library product alone.
