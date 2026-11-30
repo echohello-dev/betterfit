@@ -1,4 +1,3 @@
-import Auth
 import BetterFit
 import SwiftUI
 #if canImport(UIKit)
@@ -34,7 +33,7 @@ struct RootTabView: View {
     let betterFit: BetterFit
     let theme: AppTheme
     let isGuest: Bool
-    let user: Auth.User?
+    let user: AuthenticatedUser?
     let onShowSignIn: () -> Void
     let onLogout: (() -> Void)?
 
@@ -60,7 +59,7 @@ struct RootTabView: View {
         betterFit: BetterFit,
         theme: AppTheme,
         isGuest: Bool,
-        user: Auth.User?,
+        user: AuthenticatedUser?,
         onShowSignIn: @escaping () -> Void,
         onLogout: (() -> Void)?,
         isSupabaseConfigured: Bool = true,

@@ -1,4 +1,3 @@
-import Auth
 import BetterFit
 import SwiftUI
 
@@ -11,7 +10,7 @@ struct ProfileView: View {
     let betterFit: BetterFit
     let theme: AppTheme
     let isGuest: Bool
-    let user: Auth.User?
+    let user: AuthenticatedUser?
     let onShowSignIn: () -> Void
     let onLogout: (() -> Void)?
 

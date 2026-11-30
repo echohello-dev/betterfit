@@ -118,14 +118,8 @@ Add URL scheme to `Info.plist`:
 </array>
 ```
 
-Handle redirects in `AppDelegate`:
-
-```swift
-func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-    NotificationCenter.default.post(name: .authCallbackReceived, object: url)
-    return true
-}
-```
+The BetterFit app uses `betterfit://auth/callback`. The root scene forwards
+incoming OAuth URLs to the package auth service.
 
 ## Email & Password
 
@@ -167,103 +161,15 @@ Test URL scheme:
 xcrun simctl openurl booted "yourapp://auth/callback?test=1"
 ```
 
-## Code Implementation
+## Authentication in BetterFit
 
-### AuthService
+The iOS app uses the Swift package's `AuthService` for Apple and Google sign-in,
+email and password sign-in, session restoration, and sign-out. The service
+exposes the account ID and optional email through `AuthenticatedUser`.
 
-```swift
-import Supabase
-import AuthenticationServices
-
-class AuthService: ObservableObject {
-    @Published var currentUser: User?
-    private let supabaseClient: SupabaseClient
-    
-    init(supabaseURL: URL, supabaseKey: String) {
-        self.supabaseClient = SupabaseClient(supabaseURL: supabaseURL, supabaseKey: supabaseKey)
-        NotificationCenter.default.addObserver(self, selector: #selector(handleAuthCallback), name: .authCallbackReceived, object: nil)
-    }
-    
-    func signInWithApple(idToken: String, nonce: String) async throws {
-        let session = try await supabaseClient.auth.signInWithIdToken(
-            credentials: .init(provider: .apple, idToken: idToken, nonce: nonce)
-        )
-        currentUser = session.user
-    }
-    
-    func signInWithGoogle() async throws {
-        let url = try await supabaseClient.auth.signInWithOAuth(
-            provider: .google,
-            redirectTo: URL(string: "yourapp://auth/callback")
-        )
-        await MainActor.run { UIApplication.shared.open(url) }
-    }
-    
-    func signInWithEmail(email: String, password: String) async throws {
-        let session = try await supabaseClient.auth.signIn(email: email, password: password)
-        currentUser = session.user
-    }
-    
-    @objc private func handleAuthCallback(_ notification: Notification) {
-        guard let url = notification.object as? URL else { return }
-        Task { try await handleOAuthCallback(url: url) }
-    }
-    
-    func handleOAuthCallback(url: URL) async throws {
-        currentUser = try await supabaseClient.auth.session(from: url).user
-    }
-    
-    func signOut() async throws {
-        try await supabaseClient.auth.signOut()
-        currentUser = nil
-    }
-}
-
-extension Notification.Name {
-    static let authCallbackReceived = Notification.Name("authCallbackReceived")
-}
-```
-
-### Sign In UI
-
-```swift
-import SwiftUI
-import AuthenticationServices
-
-struct SignInView: View {
-    @StateObject private var authService: AuthService
-    @State private var email = ""
-    @State private var password = ""
-    
-    var body: some View {
-        VStack(spacing: 20) {
-            SignInWithAppleButton(.signIn) { request in
-                request.requestedScopes = [.email, .fullName]
-            } onCompletion: { handleAppleSignIn($0) }
-            .frame(height: 50)
-            
-            Button("Sign in with Google") {
-                Task { try await authService.signInWithGoogle() }
-            }
-            
-            TextField("Email", text: $email).textFieldStyle(.roundedBorder)
-            SecureField("Password", text: $password).textFieldStyle(.roundedBorder)
-            Button("Sign In") {
-                Task { try await authService.signInWithEmail(email: email, password: password) }
-            }
-        }
-        .padding()
-    }
-    
-    private func handleAppleSignIn(_ result: Result<ASAuthorization, Error>) {
-        guard case .success(let auth) = result,
-              let cred = auth.credential as? ASAuthorizationAppleIDCredential,
-              let token = cred.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
-        else { return }
-        Task { try await authService.signInWithApple(idToken: token, nonce: "NONCE") }
-    }
-}
-```
+The app supplies its OAuth redirect URL and observes session changes.
+`AuthService.makePersistenceService()` gives cloud persistence access to the
+same authenticated session.
 
 ## Troubleshooting
 
@@ -275,8 +181,8 @@ struct SignInView: View {
 **OAuth doesn't redirect back:**
 
 - Check `CFBundleURLSchemes` includes your URL scheme
-- Verify `AppDelegate` connected via `@UIApplicationDelegateAdaptor`
-- Test: `xcrun simctl openurl booted yourapp://test`
+- Verify the root scene receives the callback in `.onOpenURL`.
+- Test URL delivery with `xcrun simctl openurl booted betterfit://auth/callback?test=1`.
 
 **Invalid client error:**
 

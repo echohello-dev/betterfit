@@ -325,9 +325,11 @@ final class IntegrationTests: XCTestCase {
 
         let isGuest = await authService.isGuest
         let isAuthenticated = await authService.isAuthenticated
+        let user = await authService.user
 
         XCTAssertTrue(isGuest)
         XCTAssertFalse(isAuthenticated)
+        XCTAssertNil(user)
     }
 
     func testBetterFitWithPersistenceInjection() {

@@ -1,6 +1,5 @@
 import SwiftUI
 import BetterFit
-import Auth
 
 // MARK: - Workout lifecycle notifications
 
