@@ -84,6 +84,18 @@ mise run watch:build
 - [Usage Examples](examples.md)
 - [Authentication Details](auth.md)
 
+## Health export report
+
+The package ships a `health-summary` command that parses an Apple Health export
+and prints weekly training totals.
+
+```bash
+swift run health-summary scripts/samples/health-export-sample.xml
+swift run health-summary export.xml --weeks 4 --format csv
+```
+
+See the [API Reference](api.md#training-report) for the report rules.
+
 ## Architecture
 
 - [Architecture Decision Records (ADRs)](adrs/README.md)

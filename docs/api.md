@@ -822,3 +822,34 @@ let decoder = JSONDecoder()
 decoder.dateDecodingStrategy = .iso8601
 let restored = try decoder.decode([WeeklyTrainingSummary].self, from: weeks.jsonData())
 ```
+
+### Training report
+
+`HealthExport.trainingReport(weeks:calendar:)` builds a `HealthTrainingReport`
+for the most recent weeks of an export. `weeks` of zero or less reports nothing.
+The report keeps the weeks it covers, oldest first, and renders a readable table
+through `text`.
+
+Each row shows the week starting date, workout count, duration, active energy,
+distance, average and maximum heart rate, and the activity counts for that week.
+The newest week comes first. A metric that no workout carried stays blank rather
+than reading as a measured zero, and the report closes with totals across the
+reported weeks. Activity names drop the `HKWorkoutActivityType` prefix that
+Apple Health writes.
+
+```swift
+let export = try HealthExportParser.parseExport(data: xmlData)
+print(export.trainingReport(weeks: 8, calendar: calendar).text)
+```
+
+The `health-summary` command reads an export file and prints the same report,
+which is the quickest way to check an export end to end.
+
+```bash
+swift run health-summary scripts/samples/health-export-sample.xml
+swift run health-summary export.xml --weeks 4 --format csv
+```
+
+The command prints the text report by default, or the weekly summaries as CSV
+or JSON. It exits with 1 for an unreadable file, an unparsable export or an
+invalid option, and with 2 when no file is given.
