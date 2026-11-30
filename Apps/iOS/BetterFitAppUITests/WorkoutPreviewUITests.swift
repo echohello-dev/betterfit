@@ -33,10 +33,10 @@ final class WorkoutPreviewUITests: XCTestCase {
         XCTAssertTrue(legsRow.isHittable, "Legs A should be listed under Start something else")
         legsRow.firstMatch.tap()
 
-        let eyebrow = app.staticTexts.matching(
+        let previewHeader = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] 'Suggested workout'")
         ).firstMatch
-        XCTAssertTrue(eyebrow.waitForExistence(timeout: 3), "Preview should show its suggested workout header")
+        XCTAssertTrue(previewHeader.waitForExistence(timeout: 3), "Preview should show its suggested workout header")
 
         XCTAssertTrue(
             app.staticTexts.matching(
@@ -50,10 +50,15 @@ final class WorkoutPreviewUITests: XCTestCase {
         XCTAssertTrue(closeButton.waitForExistence(timeout: 3), "Preview should offer a Close action")
         closeButton.tap()
 
-        XCTAssertFalse(
-            app.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS[c] 'Suggested workout'")
-            ).firstMatch.exists,
+        // The sheet dismisses with an animation, so wait for the header to leave the
+        // hierarchy rather than reading its existence in the same tick as the tap.
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: previewHeader
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [dismissed], timeout: 5),
+            .completed,
             "Preview should dismiss")
         XCTAssertTrue(
             app.staticTexts["Legs A"].waitForExistence(timeout: 3),
