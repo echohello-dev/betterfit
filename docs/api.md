@@ -889,8 +889,9 @@ Each row shows the week starting date, workout count, duration, active energy,
 distance, average and maximum heart rate, and the activity counts for that week.
 The newest week comes first. A metric that no workout carried stays blank rather
 than reading as a measured zero, and the report closes with totals across the
-reported weeks. Activity names drop the `HKWorkoutActivityType` prefix that
-Apple Health writes.
+reported weeks. The text report shows `-` when a weekly or combined duration
+cannot be represented as whole seconds by the formatter. Activity names drop
+the `HKWorkoutActivityType` prefix that Apple Health writes.
 
 ```swift
 let export = try HealthExportParser.parseExport(data: xmlData)

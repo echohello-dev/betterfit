@@ -192,6 +192,36 @@ final class HealthTrainingReportTests: XCTestCase {
         XCTAssertEqual(rows.last?[2], "1h 01m")
     }
 
+    func testDurationAboveIntegerRangeUsesMissingMarker() {
+        let report = export([
+            workout("Running", start: "2026-04-20 07:00:00", duration: Double(Int.max))
+        ]).trainingReport(calendar: utcCalendar)
+
+        XCTAssertEqual(weekRows(in: report).first?[2], "-")
+        XCTAssertTrue(report.text.contains("Total across 1 week: 1 workout, -"))
+    }
+
+    func testDurationTotalCanExceedIntegerRangeAcrossWeeks() {
+        let duration = 7_200_000_000_000_000_000.0
+        let report = export([
+            workout("Running", start: "2026-04-13 07:00:00", duration: duration),
+            workout("Running", start: "2026-04-20 07:00:00", duration: duration)
+        ]).trainingReport(calendar: utcCalendar)
+
+        XCTAssertEqual(weekRows(in: report).map { $0[2] }, ["2000000000000000h 00m", "2000000000000000h 00m"])
+        XCTAssertTrue(report.text.contains("Total across 2 weeks: 2 workouts, -"))
+    }
+
+    func testOverflowingWeeklyDurationUsesMissingMarker() {
+        let report = export([
+            workout("Running", start: "2026-04-20 07:00:00", duration: .greatestFiniteMagnitude),
+            workout("Running", start: "2026-04-20 08:00:00", duration: .greatestFiniteMagnitude)
+        ]).trainingReport(calendar: utcCalendar)
+
+        XCTAssertEqual(weekRows(in: report).first?[2], "-")
+        XCTAssertTrue(report.text.contains("Total across 1 week: 2 workouts, -"))
+    }
+
     func testActivitiesAreListedByName() {
         let report = export([
             workout("Running", start: "2026-04-20 07:00:00"),

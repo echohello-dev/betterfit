@@ -153,12 +153,11 @@ private extension HealthTrainingReport {
     }
 
     static func duration(_ seconds: TimeInterval?) -> String {
-        guard let seconds else { return "-" }
-        let total = Int(seconds.rounded())
+        guard let seconds, let total = Int(exactly: seconds.rounded()) else { return "-" }
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         if hours > 0 {
-            return String(format: "%dh %02dm", hours, minutes)
+            return "\(hours)h \(String(format: "%02d", minutes))m"
         }
         return "\(minutes)m"
     }
