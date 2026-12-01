@@ -18,11 +18,12 @@ export const test = mobileTest.extend<{ deviceKitReady: void }>({
           await device.getForegroundApp();
           break;
         } catch (error) {
-          if (
-            attempt === 1 &&
-            error instanceof Error &&
-            error.message.includes('timed out waiting for WebDriverAgent to be ready')
-          ) {
+          const readinessTimedOut = error instanceof Error && (
+            error.message.includes('timed out waiting for WebDriverAgent to be ready') ||
+            (error.message.startsWith('read from daemon: read frame: read unix') &&
+              error.message.endsWith(': i/o timeout'))
+          );
+          if (attempt === 1 && readinessTimedOut) {
             console.warn(`Retrying DeviceKit on ${device.id} after a readiness timeout: ${error.message}`);
             continue;
           }
