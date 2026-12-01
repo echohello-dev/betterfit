@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.2](https://github.com/echohello-dev/betterfit/compare/v1.11.1...v1.11.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **health:** skip invalid workout durations in summaries ([#137](https://github.com/echohello-dev/betterfit/issues/137)) ([9356051](https://github.com/echohello-dev/betterfit/commit/93560513f6c22aa4fde3960b6347b5885b5aa6a5))
+
 ## [1.11.1](https://github.com/echohello-dev/betterfit/compare/v1.11.0...v1.11.1) (2026-12-01)
 
 
