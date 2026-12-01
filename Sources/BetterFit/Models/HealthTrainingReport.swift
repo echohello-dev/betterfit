@@ -9,7 +9,9 @@ import Foundation
 /// than reading as a measured zero.
 public struct HealthTrainingReport: Equatable, Sendable {
     /// Weeks covered by the report, oldest first.
-    public var weeks: [WeeklyTrainingSummary]
+    public var weeks: [WeeklyTrainingSummary] {
+        didSet { weeksWithOverflow = nil }
+    }
     /// Workouts in the whole export, not only the reported weeks.
     public var workoutCount: Int
     /// Records in the whole export.
@@ -18,6 +20,9 @@ public struct HealthTrainingReport: Equatable, Sendable {
     public var activitySummaryCount: Int
     /// Calendar the weeks were aggregated in, used to label each week.
     public var calendar: Calendar
+
+    // Keep an overflowed week from appearing as an unmeasured week in the footer.
+    fileprivate var weeksWithOverflow: [WeeklyTrainingSummary]?
 
     public init(
         weeks: [WeeklyTrainingSummary],
@@ -51,7 +56,7 @@ public struct HealthTrainingReport: Equatable, Sendable {
                 rows: weeks.reversed().map { HealthTrainingReport.row(for: $0, calendar: calendar) }
             ),
             "",
-            HealthTrainingReport.totals(for: weeks)
+            HealthTrainingReport.totals(for: weeksWithOverflow ?? weeks)
         ].joined(separator: "\n")
     }
 
@@ -76,16 +81,19 @@ extension HealthExport {
     /// Weeks are selected newest last in `weeks`, and `weeks` of zero or less
     /// reports nothing.
     public func trainingReport(weeks: Int = 8, calendar: Calendar = .current) -> HealthTrainingReport {
-        let summaries = weeks > 0
-            ? Array(weeklyTrainingSummaries(calendar: calendar).suffix(weeks))
+        let aggregated = weeks > 0
+            ? Array(aggregatedTrainingWeeks(calendar: calendar).suffix(weeks))
             : []
-        return HealthTrainingReport(
+        let summaries = aggregated.map(\.omittingOverflowedTotals)
+        var report = HealthTrainingReport(
             weeks: summaries,
             workoutCount: workouts.count,
             recordCount: records.count,
             activitySummaryCount: activitySummaries.count,
             calendar: calendar
         )
+        if aggregated != summaries { report.weeksWithOverflow = aggregated }
+        return report
     }
 }
 
@@ -132,11 +140,13 @@ private extension HealthTrainingReport {
         }
         let energy = weeks.compactMap(\.totalActiveEnergyKilocalories)
         if !energy.isEmpty {
-            parts.append("\(number(energy.reduce(0, +), fractionDigits: 0)) kcal")
+            let total = energy.reduce(0, +)
+            parts.append(total.isFinite ? "\(number(total, fractionDigits: 0)) kcal" : "-")
         }
         let distance = weeks.compactMap(\.totalDistanceMetres)
         if !distance.isEmpty {
-            parts.append("\(number(distance.reduce(0, +) / 1000, fractionDigits: 1)) km")
+            let total = distance.reduce(0, +)
+            parts.append(total.isFinite ? "\(number(total / 1000, fractionDigits: 1)) km" : "-")
         }
         let label = weeks.count == 1 ? "week" : "weeks"
         return "Total across \(weeks.count) \(label): " + parts.joined(separator: ", ")

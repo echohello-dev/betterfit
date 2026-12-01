@@ -166,4 +166,50 @@ final class WeeklyTrainingSummaryExportTests: XCTestCase {
         )
         XCTAssertEqual(try decoder.decode([WeeklyTrainingSummary].self, from: summaries.jsonData()), summaries)
     }
+
+    func testExportsFiniteWeeklyMetricsWhenWorkoutSumsOverflow() throws {
+        let xml = """
+            <HealthData>
+              <Workout workoutActivityType="Running" startDate="2026-04-14 08:00:00 +0000"
+                duration="1e308" durationUnit="s" totalDistance="1e308" totalDistanceUnit="m"
+                totalEnergyBurned="1e308" totalEnergyBurnedUnit="kcal">
+                <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" average="1e308" unit="count/min"/>
+              </Workout>
+              <Workout workoutActivityType="Running" startDate="2026-04-15 08:00:00 +0000"
+                duration="1e308" durationUnit="s" totalDistance="1e308" totalDistanceUnit="m"
+                totalEnergyBurned="1e308" totalEnergyBurnedUnit="kcal">
+                <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate"
+                  average="1.6e308" maximum="1.7e308" unit="count/min"/>
+              </Workout>
+              <Workout workoutActivityType="Yoga" startDate="2026-04-16 08:00:00 +0000"
+                duration="60" durationUnit="s"/>
+              <Workout workoutActivityType="Yoga" startDate="2026-04-21 08:00:00 +0000"
+                duration="0" durationUnit="s" totalDistance="0" totalDistanceUnit="m"
+                totalEnergyBurned="0" totalEnergyBurnedUnit="kcal"/>
+            </HealthData>
+            """
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.firstWeekday = 2
+        let export = try HealthExportParser.parseExport(xml: xml)
+        let summaries = export.weeklyTrainingSummaries(calendar: calendar)
+        let report = export.trainingReport(calendar: calendar)
+        XCTAssertEqual(report.weeks, summaries)
+        XCTAssertTrue(report.text.contains("Total across 2 weeks: 4 workouts, -, -, -"))
+
+        let week = try XCTUnwrap(summaries.first)
+        XCTAssertEqual(week.workoutCount, 3)
+        XCTAssertEqual(week.activityCounts, ["Running": 2, "Yoga": 1])
+        XCTAssertNil(week.totalDuration)
+        XCTAssertNil(week.totalActiveEnergyKilocalories)
+        XCTAssertNil(week.totalDistanceMetres)
+        XCTAssertEqual(try XCTUnwrap(week.averageHeartRate) / 1e308, 1.3, accuracy: 1e-12)
+        XCTAssertEqual(week.maximumHeartRate, 1.7e308)
+
+        let rows = try summaries.csvString().split(separator: "\n")
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertTrue(rows[1].hasPrefix("2026-04-13T00:00:00Z,3,,,,"))
+        XCTAssertEqual(rows[2], #"2026-04-20T00:00:00Z,1,0,0,0,,,"{""Yoga"":1}""#)
+        XCTAssertEqual(try decoder.decode([WeeklyTrainingSummary].self, from: summaries.jsonData()), summaries)
+    }
 }

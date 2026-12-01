@@ -863,6 +863,8 @@ CSV columns are `week_start`, `workout_count`, `duration_seconds`,
 `maximum_heart_rate` and `activity_counts`. Heart rates are in beats per minute;
 the average is the unweighted mean of per-workout averages. Missing metrics
 are empty CSV fields and omitted JSON properties; measured zero stays zero.
+Weekly duration, energy and distance totals that overflow are exported as
+missing. The heart-rate mean is calculated without summing the readings first.
 Activity counts use a JSON object with sorted keys inside a quoted CSV field,
 so activity names containing commas or quotes are preserved. Empty CSV exports
 contain only the header and a newline; empty JSON exports contain an empty array.
@@ -890,8 +892,9 @@ distance, average and maximum heart rate, and the activity counts for that week.
 The newest week comes first. A metric that no workout carried stays blank rather
 than reading as a measured zero, and the report closes with totals across the
 reported weeks. The text report shows `-` when a weekly or combined duration
-cannot be represented as whole seconds by the formatter. Activity names drop
-the `HKWorkoutActivityType` prefix that Apple Health writes.
+cannot be represented as whole seconds by the formatter or when a combined
+energy or distance total overflows. Activity names drop the
+`HKWorkoutActivityType` prefix that Apple Health writes.
 
 ```swift
 let export = try HealthExportParser.parseExport(data: xmlData)
