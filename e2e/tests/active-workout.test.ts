@@ -1,5 +1,4 @@
-import { test, expect } from '@mobilewright/test';
-import { resetAndLaunch } from './helpers';
+import { expect, resetAndLaunch, test } from './helpers';
 
 // Maps to Figma flow 2 (Log a set) + flow 3 (Rest):
 // Plan -> Start workout -> log set 1 -> rest timer appears.
