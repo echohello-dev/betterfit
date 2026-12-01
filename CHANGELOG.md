@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.1](https://github.com/echohello-dev/betterfit/compare/v1.11.0...v1.11.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **health:** keep weekly training summaries finite ([#131](https://github.com/echohello-dev/betterfit/issues/131)) ([1480c9f](https://github.com/echohello-dev/betterfit/commit/1480c9f320569ba9f2b2d903fa370acabec7f478))
+* **health:** safely format extreme report durations ([#128](https://github.com/echohello-dev/betterfit/issues/128)) ([7e72d17](https://github.com/echohello-dev/betterfit/commit/7e72d172f7013f938defcdb67ef8ce87450ae426))
+* **health:** skip invalid per-workout measurements ([#135](https://github.com/echohello-dev/betterfit/issues/135)) ([6a42b9e](https://github.com/echohello-dev/betterfit/commit/6a42b9e758b3022d10bab60b41f380367f99e24d))
+
 ## [1.11.0](https://github.com/echohello-dev/betterfit/compare/v1.10.0...v1.11.0) (2026-11-30)
 
 
