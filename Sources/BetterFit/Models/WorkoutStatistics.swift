@@ -166,6 +166,10 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
 
     // MARK: - Per-Workout Summaries
 
+    var validDuration: TimeInterval? {
+        validMeasurement(duration)
+    }
+
     /// Active energy in kilocalories. Prefers the first usable child statistic, then
     /// falls back to the total written on the workout element.
     public var activeEnergyKilocalories: Double? {

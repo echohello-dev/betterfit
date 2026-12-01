@@ -147,10 +147,28 @@ struct ParsedWorkoutExportTests {
         #expect(try objects(parsed.jsonData()).isEmpty)
     }
 
-    @Test(arguments: [Double.infinity, -.infinity, .nan])
-    func jsonRejectsNonFiniteMetrics(value: Double) {
-        let parsed = [ParsedWorkout(activityType: "Run", duration: value)]
-        #expect(throws: EncodingError.self) { try parsed.jsonData() }
+    @Test(arguments: [-1.0, -Double.leastNonzeroMagnitude, .infinity, -.infinity, .nan])
+    func invalidDurationsStayMissingInReports(value: Double) throws {
+        let start = Date(timeIntervalSince1970: 0)
+        var workout = ParsedWorkout(activityType: "Run", sourceName: "Watch", startDate: start, totalEnergyBurned: 125)
+        workout.duration = value
+        let valid = ParsedWorkout(activityType: "Cycle", startDate: start, duration: 60.5)
+        let parsed = [workout, valid]
+
+        #expect(parsed[0].duration?.bitPattern == value.bitPattern)
+        #expect(parsed.csvString().contains("Run,Watch,1970-01-01T00:00:00Z,,,125,,,,,,\n"))
+
+        let rows = try objects(parsed.jsonData())
+        #expect(rows.count == 2)
+        let run = try #require(rows.first)
+        #expect(run["activityType"] as? String == "Run")
+        #expect(run["durationSeconds"] == nil)
+        #expect(run["activeEnergyKilocalories"] as? Double == 125)
+        #expect(rows.last?["durationSeconds"] as? Double == 60.5)
+
+        let summary = try #require(HealthExport(workouts: parsed).weeklyTrainingSummaries().first)
+        #expect(summary.workoutCount == 2)
+        #expect(summary.totalDuration == 60.5)
     }
 
     // MARK: - File Writing

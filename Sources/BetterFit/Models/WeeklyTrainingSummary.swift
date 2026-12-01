@@ -96,7 +96,7 @@ private struct WeekAccumulator {
     mutating func add(_ workout: ParsedWorkout) {
         workoutCount += 1
         activityCounts[workout.activityType, default: 0] += 1
-        if let duration = workout.duration {
+        if let duration = workout.validDuration {
             totalDuration = (totalDuration ?? 0) + duration
         }
         if let energy = workout.activeEnergyKilocalories {

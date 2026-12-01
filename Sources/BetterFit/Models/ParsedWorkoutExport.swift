@@ -63,7 +63,7 @@ private struct WorkoutExportRow: Encodable {
         sourceName = workout.sourceName
         startDate = workout.startDate
         endDate = workout.endDate
-        durationSeconds = workout.duration
+        durationSeconds = workout.validDuration
         activeEnergyKilocalories = workout.activeEnergyKilocalories
         basalEnergyKilocalories = workout.basalEnergyKilocalories
         distanceMetres = workout.distanceMetres
