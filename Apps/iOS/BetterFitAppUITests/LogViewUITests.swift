@@ -14,6 +14,7 @@ final class LogViewUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        app?.terminate()
         app = nil
     }
 

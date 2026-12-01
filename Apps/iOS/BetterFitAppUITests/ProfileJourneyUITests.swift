@@ -29,6 +29,7 @@ final class ProfileJourneyUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        app?.terminate()
         app = nil
     }
 
