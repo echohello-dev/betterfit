@@ -26,15 +26,23 @@ export function findBuiltApp(): string {
   return newest.path;
 }
 
-function foregroundApp(deviceId: string): string {
-  try {
-    const out = execFileSync('mobilecli', ['apps', 'foreground', '--device', deviceId], {
-      encoding: 'utf8',
-    });
-    return JSON.parse(out)?.data?.packageName ?? '';
-  } catch {
-    return '';
+function foregroundApp(deviceId: string): string | undefined {
+  const out = execFileSync('mobilecli', ['apps', 'foreground', '--device', deviceId], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const response = JSON.parse(out);
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    throw new Error('mobilecli returned an invalid foreground response');
   }
+  if (response.status === 'error') {
+    throw new Error(response.error || 'mobilecli returned an error without details');
+  }
+  const packageName = response.data?.packageName;
+  if (packageName != null && typeof packageName !== 'string') {
+    throw new Error('mobilecli returned an invalid foreground package name');
+  }
+  return packageName || undefined;
 }
 
 /**
@@ -54,10 +62,25 @@ export async function resetAndLaunch(device: Device): Promise<void> {
   // expect.poll() is not available in @mobilewright/test's expect — poll manually.
   // First launch after a fresh install can be slow on a loaded simulator.
   const deadline = Date.now() + 60_000;
+  let lastPackage: string | undefined;
+  let lastQueryError: string | undefined;
+  let successfulQueries = 0;
   for (;;) {
-    if (foregroundApp(udid) === BUNDLE_ID) return;
+    try {
+      const packageName = foregroundApp(udid);
+      if (packageName === BUNDLE_ID) return;
+      successfulQueries += 1;
+      lastPackage = packageName ?? lastPackage;
+    } catch (error) {
+      lastQueryError = (error instanceof Error ? error.message : String(error)).trim();
+    }
     if (Date.now() > deadline) {
-      throw new Error(`app did not come to foreground on ${udid}`);
+      throw new Error(
+        `${BUNDLE_ID} was not observed in the foreground on ${udid} within 60 seconds\n` +
+          `Successful foreground queries: ${successfulQueries}\n` +
+          `Last foreground package observed: ${lastPackage ?? 'none'}\n` +
+          `Last foreground query error: ${lastQueryError ?? 'none'}`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
