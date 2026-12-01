@@ -16,6 +16,7 @@ final class AdjustSetsUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        app?.terminate()
         app = nil
     }
 
