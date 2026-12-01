@@ -1,5 +1,4 @@
-import { test, expect } from '@mobilewright/test';
-import { resetAndLaunch } from './helpers';
+import { expect, resetAndLaunch, test } from './helpers';
 
 test('plan tab renders the work list and start CTA', async ({ device, screen }) => {
   await resetAndLaunch(device);

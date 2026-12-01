@@ -24,7 +24,8 @@ npx mobilewright doctor        # environment check
   (`BetterFitApp.swift` reads `ProcessInfo.arguments`). mobilewright cannot pass
   launch args, so `tests/helpers.ts` does the reset itself:
   `simctl uninstall → install current build → simctl launch … UI_TESTING DEMO_MODE`.
-  Always start a test with `await resetAndLaunch(device)` for pristine demo data.
+  Import `test` from `tests/helpers.ts` to initialise DeviceKit before the test
+  deadline starts. Then call `await resetAndLaunch(device)` for pristine demo data.
 - **Locators**: match on accessibility labels/roles (`getByRole('button', …)`,
   `getByText(…)`). `getByText` is **exact** by default — pass
   `{ exact: false }` for substring matches. Dynamic values (e.g. `Log 185 × 6`)

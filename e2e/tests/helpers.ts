@@ -3,9 +3,42 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Device } from '@mobilewright/core';
+import { test as mobileTest } from '@mobilewright/test';
+
+export { expect } from '@mobilewright/test';
 
 export const BUNDLE_ID = 'dev.echohello.BetterFit';
 export const LAUNCH_ARGS = ['UI_TESTING', 'DEMO_MODE'];
+
+export const test = mobileTest.extend<{ deviceKitReady: void }>({
+  deviceKitReady: [
+    async ({ device }, use) => {
+      for (const attempt of [1, 2]) {
+        try {
+          await device.getForegroundApp();
+          break;
+        } catch (error) {
+          const readinessTimedOut = error instanceof Error && (
+            error.message.includes('timed out waiting for WebDriverAgent to be ready') ||
+            (error.message.startsWith('read from daemon: read frame: read unix') &&
+              error.message.endsWith(': i/o timeout'))
+          );
+          if (attempt === 1 && readinessTimedOut) {
+            console.warn(`Retrying DeviceKit on ${device.id} after a readiness timeout: ${error.message}`);
+            continue;
+          }
+          throw new Error(`Could not initialise DeviceKit on ${device.id} before launching ${BUNDLE_ID}`, {
+            cause: error,
+          });
+        }
+      }
+      await use();
+    },
+    // DeviceKit startup can minimise the foreground app and take long enough
+    // to consume the workout test's budget. Start it before the test body.
+    { auto: true, timeout: 150_000 },
+  ],
+});
 
 /**
  * Newest built BetterFitApp.app across DerivedData folders.
@@ -36,16 +69,6 @@ export async function resetAndLaunch(device: Device): Promise<void> {
 
   execSync(`xcrun simctl uninstall "${udid}" ${BUNDLE_ID} || true`, { stdio: 'ignore' });
   execSync(`xcrun simctl install "${udid}" "${app}"`, { stdio: 'ignore' });
-
-  // Match mobilewright's iOS launch order. DeviceKit startup can minimise an
-  // app that is already open, and simctl bypasses the driver's warm-up.
-  try {
-    await device.getForegroundApp();
-  } catch (error) {
-    throw new Error(`Could not initialise DeviceKit on ${udid} before launching ${BUNDLE_ID}`, {
-      cause: error,
-    });
-  }
 
   execSync(`xcrun simctl launch "${udid}" ${BUNDLE_ID} ${LAUNCH_ARGS.join(' ')}`, {
     stdio: 'ignore',
