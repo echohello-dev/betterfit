@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -26,25 +26,6 @@ export function findBuiltApp(): string {
   return newest.path;
 }
 
-function foregroundApp(deviceId: string): string | undefined {
-  const out = execFileSync('mobilecli', ['apps', 'foreground', '--device', deviceId], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const response = JSON.parse(out);
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
-    throw new Error('mobilecli returned an invalid foreground response');
-  }
-  if (response.status === 'error') {
-    throw new Error(response.error || 'mobilecli returned an error without details');
-  }
-  const packageName = response.data?.packageName;
-  if (packageName != null && typeof packageName !== 'string') {
-    throw new Error('mobilecli returned an invalid foreground package name');
-  }
-  return packageName || undefined;
-}
-
 /**
  * Fresh app instance per test: uninstall (pristine demo data), install the
  * current build, launch with the same args the XCUITest suite uses.
@@ -55,6 +36,17 @@ export async function resetAndLaunch(device: Device): Promise<void> {
 
   execSync(`xcrun simctl uninstall "${udid}" ${BUNDLE_ID} || true`, { stdio: 'ignore' });
   execSync(`xcrun simctl install "${udid}" "${app}"`, { stdio: 'ignore' });
+
+  // Match mobilewright's iOS launch order. DeviceKit startup can minimise an
+  // app that is already open, and simctl bypasses the driver's warm-up.
+  try {
+    await device.getForegroundApp();
+  } catch (error) {
+    throw new Error(`Could not initialise DeviceKit on ${udid} before launching ${BUNDLE_ID}`, {
+      cause: error,
+    });
+  }
+
   execSync(`xcrun simctl launch "${udid}" ${BUNDLE_ID} ${LAUNCH_ARGS.join(' ')}`, {
     stdio: 'ignore',
   });
@@ -67,10 +59,10 @@ export async function resetAndLaunch(device: Device): Promise<void> {
   let successfulQueries = 0;
   for (;;) {
     try {
-      const packageName = foregroundApp(udid);
+      const { bundleId: packageName } = await device.getForegroundApp();
       if (packageName === BUNDLE_ID) return;
       successfulQueries += 1;
-      lastPackage = packageName ?? lastPackage;
+      lastPackage = packageName || lastPackage;
     } catch (error) {
       lastQueryError = (error instanceof Error ? error.message : String(error)).trim();
     }
