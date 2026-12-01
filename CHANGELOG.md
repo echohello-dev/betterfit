@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/echohello-dev/betterfit/compare/v1.10.0...v1.11.0) (2026-11-30)
+
+
+### Features
+
+* add recorded weekly duration to workout recommendations ([#123](https://github.com/echohello-dev/betterfit/issues/123)) ([ebf316d](https://github.com/echohello-dev/betterfit/commit/ebf316d8dc920712873682f7dee00c7136f66fb9))
+
 ## [1.10.0](https://github.com/echohello-dev/betterfit/compare/v1.9.0...v1.10.0) (2026-11-30)
 
 
