@@ -6,8 +6,7 @@ import Foundation
 ///
 /// Totals use the normalised values on `ParsedWorkout`, so energy is in
 /// kilocalories and distance in metres regardless of the unit each workout
-/// was exported with. Fields with no workouts carrying that metric stay nil
-/// rather than reading as a measured zero.
+/// was exported with. Missing metrics and overflowing totals stay nil.
 public struct WeeklyTrainingSummary: Codable, Equatable, Sendable {
     /// Start of the week the summary covers, in the aggregating calendar.
     public var weekStart: Date
@@ -41,6 +40,14 @@ public struct WeeklyTrainingSummary: Codable, Equatable, Sendable {
         self.maximumHeartRate = maximumHeartRate
         self.activityCounts = activityCounts
     }
+
+    var omittingOverflowedTotals: Self {
+        var summary = self
+        if totalDuration?.isFinite == false { summary.totalDuration = nil }
+        if totalActiveEnergyKilocalories?.isFinite == false { summary.totalActiveEnergyKilocalories = nil }
+        if totalDistanceMetres?.isFinite == false { summary.totalDistanceMetres = nil }
+        return summary
+    }
 }
 
 // MARK: - Aggregation
@@ -53,6 +60,10 @@ extension HealthExport {
     /// `calendar`. Workouts without a start date cannot be placed in a week
     /// and are skipped.
     public func weeklyTrainingSummaries(calendar: Calendar = .current) -> [WeeklyTrainingSummary] {
+        aggregatedTrainingWeeks(calendar: calendar).map(\.omittingOverflowedTotals)
+    }
+
+    func aggregatedTrainingWeeks(calendar: Calendar) -> [WeeklyTrainingSummary] {
         var weeks: [Date: WeekAccumulator] = [:]
 
         for workout in workouts {
@@ -77,7 +88,7 @@ private struct WeekAccumulator {
     private var totalDuration: TimeInterval?
     private var totalEnergy: Double?
     private var totalDistance: Double?
-    private var heartRateSum: Double = 0
+    private var heartRateMean: Double = 0
     private var heartRateCount: Int = 0
     private var maximumHeartRate: Double?
     private var activityCounts: [String: Int] = [:]
@@ -95,8 +106,9 @@ private struct WeekAccumulator {
             totalDistance = (totalDistance ?? 0) + distance
         }
         if let average = workout.averageHeartRate {
-            heartRateSum += average
             heartRateCount += 1
+            // Parsed heart rates are non-negative, so this difference stays finite.
+            heartRateMean += (average - heartRateMean) / Double(heartRateCount)
         }
         if let maximum = workout.maximumHeartRate {
             maximumHeartRate = max(maximumHeartRate ?? maximum, maximum)
@@ -110,7 +122,7 @@ private struct WeekAccumulator {
             totalDuration: totalDuration,
             totalActiveEnergyKilocalories: totalEnergy,
             totalDistanceMetres: totalDistance,
-            averageHeartRate: heartRateCount > 0 ? heartRateSum / Double(heartRateCount) : nil,
+            averageHeartRate: heartRateCount > 0 ? heartRateMean : nil,
             maximumHeartRate: maximumHeartRate,
             activityCounts: activityCounts
         )
