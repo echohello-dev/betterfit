@@ -75,6 +75,51 @@ struct ParsedWorkoutExportTests {
 
     // MARK: - Edge Cases
 
+    @Test(arguments: [-1.0, -Double.leastNonzeroMagnitude, .infinity, -.infinity, .nan])
+    func invalidChildMeasurementsAllowLaterValuesAndLegacyFallback(invalid: Double) throws {
+        let energy = "HKQuantityTypeIdentifierActiveEnergyBurned"
+        let distance = "HKQuantityTypeIdentifierDistanceWalkingRunning"
+        let heartRate = "HKQuantityTypeIdentifierHeartRate"
+        let workout = ParsedWorkout(
+            activityType: "Running", totalEnergyBurned: 125, totalDistance: 2000,
+            statistics: [
+                WorkoutStatistics(type: energy, sum: invalid, unit: "J"),
+                WorkoutStatistics(type: distance, sum: invalid),
+                WorkoutStatistics(type: distance, sum: 0),
+                WorkoutStatistics(type: heartRate, average: invalid, minimum: 90, maximum: invalid),
+                WorkoutStatistics(type: heartRate, average: 150, minimum: 100)
+            ]
+        )
+
+        #expect(workout.statistic(for: .activeEnergy)?.sum?.bitPattern == invalid.bitPattern)
+        #expect(workout.activeEnergyKilocalories == 125)
+        #expect(workout.distanceMetres == 0)
+        #expect(workout.averageHeartRate == 150)
+        #expect(workout.minimumHeartRate == 90)
+        #expect(workout.maximumHeartRate == nil)
+        #expect([workout].csvString().hasSuffix("Running,,,,,125,,0,150,90,,\n"))
+
+        let row = try #require(objects([workout].jsonData()).first)
+        #expect(row["activeEnergyKilocalories"] as? Double == 125)
+        #expect(row["distanceMetres"] as? Double == 0)
+        #expect(row["averageHeartRateBPM"] as? Double == 150)
+        #expect(row["minimumHeartRateBPM"] as? Double == 90)
+        #expect(row["maximumHeartRateBPM"] == nil)
+    }
+
+    @Test(arguments: [-1.0, .infinity, -.infinity, .nan])
+    func invalidLegacyTotalsAreMissingInWorkoutExports(invalid: Double) throws {
+        let workout = ParsedWorkout(activityType: "Running", totalEnergyBurned: invalid, totalDistance: invalid)
+
+        #expect(workout.activeEnergyKilocalories == nil)
+        #expect(workout.distanceMetres == nil)
+        #expect([workout].csvString().hasSuffix("Running,,,,,,,,,,,\n"))
+
+        let row = try #require(objects([workout].jsonData()).first)
+        #expect(row["activeEnergyKilocalories"] == nil)
+        #expect(row["distanceMetres"] == nil)
+    }
+
     @Test func missingMetricsStayDistinctFromMeasuredZero() throws {
         let parsed = [ParsedWorkout(activityType: "Missing"), ParsedWorkout(
             activityType: "Zero", duration: 0, totalEnergyBurned: 0, totalDistance: 0,

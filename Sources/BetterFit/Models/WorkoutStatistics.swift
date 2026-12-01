@@ -73,10 +73,12 @@ public struct WorkoutStatistics: Codable, Equatable, Sendable {
 
     // MARK: - Normalised Values
 
-    /// Sum expressed in kilocalories, or nil when this is not an energy
-    /// statistic or the unit cannot be normalised.
+    /// A finite, non-negative energy sum in kilocalories, or nil when the
+    /// measurement or unit cannot be used.
     public var sumKilocalories: Double? {
-        guard kind == .activeEnergy || kind == .basalEnergy, let sum else { return nil }
+        guard kind == .activeEnergy || kind == .basalEnergy, let sum, sum.isFinite, sum >= 0 else {
+            return nil
+        }
         switch unit?.lowercased() {
         case "kcal", "cal", nil:
             // Health export writes energy in kcal by default. Small "cal"
@@ -167,7 +169,7 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
     /// Active energy in kilocalories. Prefers the first usable child statistic, then
     /// falls back to the total written on the workout element.
     public var activeEnergyKilocalories: Double? {
-        summaryValue(for: .activeEnergy, value: \.sumKilocalories) ?? totalEnergyBurned
+        summaryValue(for: .activeEnergy, value: \.sumKilocalories) ?? validMeasurement(totalEnergyBurned)
     }
 
     /// Basal energy in kilocalories, when present.
@@ -180,7 +182,7 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
     public var distanceMetres: Double? {
         if let value = summaryValue(for: .distanceWalkingRunning, value: \.sumMetres) { return value }
         if let value = summaryValue(for: .distanceCycling, value: \.sumMetres) { return value }
-        return totalDistance
+        return validMeasurement(totalDistance)
     }
 
     /// Distance in kilometres, when a distance is available.
@@ -218,8 +220,13 @@ public struct ParsedWorkout: Codable, Equatable, Sendable {
     ) -> Double? {
         for statistic in statistics where statistic.kind == kind {
             if let unit, let actualUnit = statistic.unit, actualUnit.lowercased() != unit { continue }
-            if let result = value(statistic) { return result }
+            if let result = validMeasurement(value(statistic)) { return result }
         }
         return nil
+    }
+
+    private func validMeasurement(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value >= 0 else { return nil }
+        return value
     }
 }

@@ -816,9 +816,12 @@ The XML parser treats negative, non-finite (NaN or infinity), empty and malforme
 numeric workout measurements as missing. This applies to workout duration,
 energy and distance totals, and each statistic's sum, average, minimum and
 maximum independently. The workout and statistic metadata remain available.
-Valid zero values are retained, and missing child measurements still fall back
-to valid workout totals. This validation applies when parsing XML; models
-constructed or mutated directly do not validate their numeric properties.
+Valid zero values are retained. The derived energy, distance, heart-rate and
+step summaries also skip negative and non-finite values in Swift-created or
+mutated workouts. Each metric selects the first usable child measurement and,
+where supported, falls back to a valid workout total. CSV and JSON summary
+exports use the selected values. The stored properties still expose the
+supplied data.
 
 ### `HealthRecord` and `HealthExport`
 
