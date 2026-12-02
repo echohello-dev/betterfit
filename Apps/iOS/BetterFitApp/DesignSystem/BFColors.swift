@@ -95,9 +95,9 @@ enum BFColors {
             : Color(red: 0.580, green: 0.580, blue: 0.620)  // #94949E
     }
 
-    /// Yellow used as *text/icon* colour. On light fields use the deep step for AA.
+    /// Yellow used as *text/icon* colour, with a darker step on light surfaces.
     static func accentText(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? identity : Color(red: 0.541, green: 0.443, blue: 0.0)  // #8A7100
+        scheme == .dark ? identity : yellowDim
     }
 
     // MARK: Glass (floating chrome only)

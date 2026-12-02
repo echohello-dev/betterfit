@@ -40,6 +40,7 @@ struct RootTabView: View {
     var isSupabaseConfigured: Bool = true
     @Binding var showGuestBanner: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AppTab = .workout
     @State private var showActiveWorkout = false
     @State private var activeWorkoutId: UUID?
@@ -88,7 +89,6 @@ struct RootTabView: View {
 
     var body: some View {
         tabView
-            .tint(BFColors.accentText(for: .dark))
             .onAppear {
                 if healthKitManager == nil {
                     healthKitManager = HealthKitManager(healthKitService: betterFit.healthKitService)
@@ -131,6 +131,7 @@ struct RootTabView: View {
                 )
             }
         }
+        .tint(BFColors.accentText(for: colorScheme))
     }
 
     // MARK: - Tab view
