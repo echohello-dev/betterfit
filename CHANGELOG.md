@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.3](https://github.com/echohello-dev/betterfit/compare/v1.11.2...v1.11.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ios:** tighten workout dock spacing and improve light mode contrast ([#143](https://github.com/echohello-dev/betterfit/issues/143)) ([2a084d2](https://github.com/echohello-dev/betterfit/commit/2a084d2cc93b12c813a9aea0e2b764fa310ce7e4))
+
 ## [1.11.2](https://github.com/echohello-dev/betterfit/compare/v1.11.1...v1.11.2) (2026-12-01)
 
 
