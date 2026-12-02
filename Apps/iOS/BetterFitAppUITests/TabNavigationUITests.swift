@@ -80,6 +80,17 @@ final class TabNavigationUITests: XCTestCase {
         }
     }
 
+    func testStartWorkoutButtonSitsJustAboveTabBar() throws {
+        let startButton = app.buttons["Start workout"]
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(startButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 5))
+
+        let gap = tabBar.frame.minY - startButton.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0, "The button should clear the tab bar")
+        XCTAssertLessThanOrEqual(gap, 16, "The button should sit close to the tab bar")
+    }
+
     func testStartWorkoutButtonDoesNotOverlapContent() throws {
         // Scrollable content lives on the Targets tab (the old Me tab is gone).
         let tabBar = app.tabBars.firstMatch

@@ -142,8 +142,6 @@ struct WorkoutHomeView: View {
                     }
                 }
                 .padding(.horizontal, BFSpacing.pageHorizontal)
-                // Clearance for the floating Start workout pill + tab bar.
-                .padding(.bottom, 120)
             }
         }
         .modifier(PlanScrollCollapseModifier(isScrolled: $isScrolled))
