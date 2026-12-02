@@ -40,6 +40,7 @@ struct RootTabView: View {
     var isSupabaseConfigured: Bool = true
     @Binding var showGuestBanner: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AppTab = .workout
     @State private var showActiveWorkout = false
     @State private var activeWorkoutId: UUID?
@@ -79,10 +80,6 @@ struct RootTabView: View {
         activeWorkoutId != nil || betterFit.getActiveWorkout() != nil
     }
 
-    /// Physical bottom inset for the floating Start pill:
-    /// home indicator (~34) + tab bar (~49) + 8pt gap.
-    private static let startPillBottomInset: CGFloat = 78
-
     /// One-yellow rule (design.md): at most one yellow fill is visible at a time.
     /// When the screen leads with a full yellow field the field owns the yellow,
     /// so the docked action renders as neutral glass. `AppTheme.quietPrimaryAction`
@@ -92,20 +89,6 @@ struct RootTabView: View {
 
     var body: some View {
         tabView
-            .tint(BFColors.accentText(for: .dark))
-            // Full-width Start button matching the floating tab bar width.
-            .overlay(alignment: .bottom) {
-                // Hide Plan's Start button while the live workout UI owns the tab,
-                // and while the keyboard is up — keyboard avoidance would otherwise
-                // drag the floating pill across the content being edited.
-                if selectedTab == .workout && !showActiveSession && !isKeyboardVisible {
-                    startWorkoutDock
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, Self.startPillBottomInset)
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
             .onAppear {
                 if healthKitManager == nil {
                     healthKitManager = HealthKitManager(healthKitService: betterFit.healthKitService)
@@ -148,6 +131,7 @@ struct RootTabView: View {
                 )
             }
         }
+        .tint(BFColors.accentText(for: colorScheme))
     }
 
     // MARK: - Tab view
@@ -334,6 +318,14 @@ struct RootTabView: View {
                         onSearch: { showSearch = true },
                         onProfile: { showProfile = true }
                     )
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !showActiveSession && !isKeyboardVisible {
+                    startWorkoutDock
+                        .padding(.horizontal, BFSpacing.lg)
+                        .padding(.bottom, BFSpacing.sm)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         case .body:
