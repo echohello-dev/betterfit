@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and archive an explicitly configured iOS beta without uploading it."""
+"""Prepare and archive an explicitly configured iOS build."""
 
 import argparse
 import base64
@@ -12,6 +12,10 @@ import re
 import struct
 import subprocess
 from urllib.parse import urlsplit
+from uuid import UUID
+
+
+BUNDLE_ID = "dev.echohello.BetterFit"
 
 
 def validate_versions(version, build):
@@ -112,25 +116,35 @@ def public_configuration(backend, config_path):
     raise ValueError("Cloud archives require a publishable key or anon-role JWT, never a secret/service-role key.")
 
 
-def prepare(output, version, build, team, backend, configuration):
+def prepare(output, version, build, team, backend, configuration, app_store_profile=None):
     validate_versions(version, build)
     if not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise ValueError("A ten-character Apple Developer team ID is required.")
-    output.mkdir(parents=True, exist_ok=False)
     settings = {
         "MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": build,
         "DEVELOPMENT_TEAM": team, "BETTERFIT_BACKEND": backend,
         "BETTERFIT_SUPABASE_URL": configuration["SUPABASE_URL"].replace("://", ":/$()/"),
         "BETTERFIT_SUPABASE_ANON_KEY": configuration["SUPABASE_ANON_KEY"],
     }
-    config = output / "Release.xcconfig"
-    config.write_text("".join(f"{key} = {value}\n" for key, value in settings.items()))
-    config.chmod(0o600)
-    (output / "ExportOptions.plist").write_bytes(plistlib.dumps({
+    export_options = {
         "method": "app-store-connect", "destination": "export", "teamID": team,
         "signingStyle": "automatic", "manageAppVersionAndBuildNumber": False,
         "testFlightInternalTestingOnly": True, "uploadSymbols": True,
-    }))
+    }
+    if app_store_profile is not None:
+        profile_id = str(UUID(app_store_profile)).upper()
+        settings["BETTERFIT_APP_STORE_PROFILE"] = profile_id
+        export_options.update(
+            signingStyle="manual",
+            signingCertificate="Apple Distribution",
+            provisioningProfiles={BUNDLE_ID: profile_id},
+            testFlightInternalTestingOnly=False,
+        )
+    output.mkdir(parents=True, exist_ok=False)
+    config = output / "Release.xcconfig"
+    config.write_text("".join(f"{key} = {value}\n" for key, value in settings.items()))
+    config.chmod(0o600)
+    (output / "ExportOptions.plist").write_bytes(plistlib.dumps(export_options))
     return config
 
 
@@ -141,7 +155,7 @@ def validate_archive(archive, version, build, backend, configuration):
     app = apps[0]
     info = plistlib.loads((app / "Info.plist").read_bytes())
     expected = {
-        "CFBundleIdentifier": "dev.echohello.BetterFit", "CFBundleShortVersionString": version,
+        "CFBundleIdentifier": BUNDLE_ID, "CFBundleShortVersionString": version,
         "CFBundleVersion": build, "BetterFitBackend": backend, **configuration,
     }
     if any(info.get(key, "") != value for key, value in expected.items()):
@@ -169,6 +183,7 @@ def main():
     parser.add_argument("--build", required=True)
     parser.add_argument("--team", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--app-store-profile", help="UUID of an installed App Store provisioning profile")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     try:
@@ -176,9 +191,12 @@ def main():
         configuration = public_configuration(args.backend, args.public_config)
         validate_icon_catalog(root / "Apps/iOS/BetterFitApp/Assets.xcassets/AppIcon.appiconset")
         output = args.output.resolve()
-        config = prepare(output, args.version, args.build, args.team, args.backend, configuration)
+        config = prepare(
+            output, args.version, args.build, args.team, args.backend, configuration,
+            args.app_store_profile,
+        )
         if args.prepare_only:
-            print("Prepared validated configuration and internal-only export options. Nothing built or uploaded.")
+            print("Prepared validated configuration and export options.")
             return
         environment = {**os.environ, "DEVELOPMENT_TEAM": args.team}
         generation = subprocess.run(
@@ -187,13 +205,15 @@ def main():
         if generation.returncode:
             # The development scheme script can print .env values. Never relay its output.
             raise ValueError("Project generation failed; inspect the mise generation setup locally.")
-        print("Archiving Release for iOS devices with automatic provisioning. Nothing will be uploaded.", flush=True)
+        build_configuration = "AppStore" if args.app_store_profile else "Release"
+        provisioning_options = [] if args.app_store_profile else ["-allowProvisioningUpdates"]
+        print(f"Archiving {build_configuration} for iOS devices.", flush=True)
         archive = output / "BetterFit.xcarchive"
         result = subprocess.run([
             "xcodebuild", "-project", "Apps/iOS/BetterFit.xcodeproj", "-scheme", "BetterFit",
-            "-configuration", "Release", "-destination", "generic/platform=iOS",
+            "-configuration", build_configuration, "-destination", "generic/platform=iOS",
             "-xcconfig", str(config), "-archivePath", str(archive),
-            "-allowProvisioningUpdates", "archive",
+            *provisioning_options, "archive",
         ], cwd=root, env=environment, capture_output=True, text=True)
         log = redact(result.stdout + result.stderr, configuration)
         (output / "archive.log").write_text(log)
@@ -206,8 +226,7 @@ def main():
         if assets.returncode:
             raise ValueError("Unable to inspect the archived app icon metadata.")
         validate_compiled_icons(json.loads(assets.stdout))
-        print(f"Validated dev.echohello.BetterFit {args.version} ({args.build}), backend {args.backend}.")
-        print("Archive and internal-only export options are ready. Nothing has been exported or uploaded.")
+        print(f"Validated {BUNDLE_ID} {args.version} ({args.build}), backend {args.backend}.")
     except (ValueError, OSError, plistlib.InvalidFileException) as error:
         parser.exit(1, f"Release preparation failed: {error}\n")
 

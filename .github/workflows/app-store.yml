@@ -1,0 +1,160 @@
+name: App Store Release
+
+run-name: App Store ${{ inputs.action }} - ${{ inputs.version }} (${{ inputs.build }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: App Store operation
+        type: choice
+        required: true
+        default: status
+        options:
+          - status
+          - upload-and-attach
+          - attach
+          - submit
+          - release
+      version:
+        description: Existing iOS App Store version
+        type: string
+        required: true
+      build:
+        description: Exact iOS build number
+        type: string
+        required: true
+      backend:
+        description: Backend for a new upload
+        type: choice
+        required: true
+        default: guest
+        options:
+          - guest
+          - supabase
+
+permissions:
+  contents: read
+
+concurrency:
+  group: betterfit-ios-app-store
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  app-store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: app-store
+    timeout-minutes: 50
+    env:
+      RELEASE_ACTION: ${{ inputs.action }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_BUILD: ${{ inputs.build }}
+      RELEASE_BACKEND: ${{ inputs.backend }}
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install App Store Connect CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc-bin"
+          cli="$RUNNER_TEMP/asc-bin/asc"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$cli" \
+            https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.14.0/asc_7.14.0_macOS_arm64
+          echo "b52aed7d3aa89804d2622d4c1d2ea64e74fdb8c6bf99e0cbab85ee810fc2d153  $cli" | shasum -a 256 -c
+          chmod +x "$cli"
+          echo "$RUNNER_TEMP/asc-bin" >> "$GITHUB_PATH"
+
+      - name: Check the release target
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+        run: |
+          : "${ASC_KEY_ID:?Set the ASC_KEY_ID environment variable}"
+          : "${ASC_ISSUER_ID:?Set the ASC_ISSUER_ID environment variable}"
+          : "${ASC_PRIVATE_KEY_B64:?Set the ASC_PRIVATE_KEY_B64 environment secret}"
+          python3 -B scripts/app_store_release.py status --version "$RELEASE_VERSION" --build "$RELEASE_BUILD"
+
+      - uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14 # v4.2.3
+        if: inputs.action == 'upload-and-attach'
+
+      - name: Install XcodeGen
+        if: inputs.action == 'upload-and-attach'
+        run: brew install xcodegen
+
+      - name: Install App Store signing assets
+        if: inputs.action == 'upload-and-attach'
+        id: signing
+        env:
+          P12_BASE64: ${{ secrets.APP_STORE_CERTIFICATE_B64 }}
+          P12_PASSWORD: ${{ secrets.APP_STORE_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.APP_STORE_PROFILE_B64 }}
+        run: |
+          : "${P12_BASE64:?Set the APP_STORE_CERTIFICATE_B64 environment secret}"
+          : "${PROFILE_BASE64:?Set the APP_STORE_PROFILE_B64 environment secret}"
+          umask 077
+          keychain="$RUNNER_TEMP/betterfit-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          printf '%s' "$P12_BASE64" | base64 -D > "$RUNNER_TEMP/betterfit.p12"
+          printf '%s' "$PROFILE_BASE64" | base64 -D > "$RUNNER_TEMP/betterfit.mobileprovision"
+
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/betterfit.p12" -k "$keychain" -P "$P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+
+          security cms -D -i "$RUNNER_TEMP/betterfit.mobileprovision" > "$RUNNER_TEMP/betterfit-profile.plist"
+          profile_id="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/betterfit-profile.plist" | tr '[:lower:]' '[:upper:]')"
+          [[ "$profile_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          cp "$RUNNER_TEMP/betterfit.mobileprovision" "$profiles/$profile_id.mobileprovision"
+          echo "profile_id=$profile_id" >> "$GITHUB_OUTPUT"
+
+      - name: Archive and export the iOS app
+        if: inputs.action == 'upload-and-attach'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          PROFILE_ID: ${{ steps.signing.outputs.profile_id }}
+          SUPABASE_URL: ${{ vars.APP_STORE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.APP_STORE_SUPABASE_ANON_KEY }}
+        run: |
+          output="$RUNNER_TEMP/betterfit-release"
+          config_args=()
+          if [[ "$RELEASE_BACKEND" == supabase ]]; then
+            umask 077
+            python3 -c 'import json, os; print(json.dumps({key: os.environ[key] for key in ("SUPABASE_URL", "SUPABASE_ANON_KEY")}))' \
+              > "$RUNNER_TEMP/betterfit-backend.json"
+            config_args=(--public-config "$RUNNER_TEMP/betterfit-backend.json")
+          fi
+          if ! mise run ios:archive -- --backend "$RELEASE_BACKEND" "${config_args[@]}" \
+            --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" \
+            --team "$APPLE_TEAM_ID" --app-store-profile "$PROFILE_ID" --output "$output"; then
+            if [[ -f "$output/archive.log" ]]; then tail -n 60 "$output/archive.log"; fi
+            exit 1
+          fi
+          xcodebuild -exportArchive -archivePath "$output/BetterFit.xcarchive" \
+            -exportPath "$output/export" -exportOptionsPlist "$output/ExportOptions.plist"
+          test -f "$output/export/BetterFitApp.ipa"
+
+      - name: Apply the requested operation
+        if: inputs.action != 'status'
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+        run: |
+          python3 -B scripts/app_store_release.py "$RELEASE_ACTION" \
+            --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" \
+            --ipa "$RUNNER_TEMP/betterfit-release/export/BetterFitApp.ipa"
