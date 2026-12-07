@@ -13,26 +13,16 @@ struct ActiveSessionView: View {
     @AppStorage(ExerciseDemoStyle.storageKey) var exerciseDemoStyle = ExerciseDemoStyle.ink
 
     let betterFit: BetterFit?
+    let session: ActiveSessionState
     var theme: AppTheme = .defaultTheme
+    var healthKitManager: HealthKitManager?
     let onEnd: () -> Void
-    /// Called when the user closes/minimizes back to Plan without finishing.
-    var onClose: (() -> Void)? = nil
     var onFinishedSummary: ((WorkoutSummaryData) -> Void)? = nil
-    /// When true, rendered inside the Workout tab (no modal chrome expectations).
-    var embeddedInTab = false
-    var isVisible = true
 
-    @State var exerciseIndex = 0
-    @State var setIndex = 0
     @State var weight: Double = 60
     @State var reps: Int = 8
     /// Completed set indexes per exercise (supports completing any open set).
     @State var completedSetIndexes: [UUID: Set<Int>] = [:]
-    @State var setOverrides: [UUID: [(load: Double, reps: Int)]] = [:]
-    /// ID of the workout this state belongs to. Used to reset kg/reps when
-    /// the user starts a new workout session so separate sessions stay
-    /// independent and don't inherit the previous session's overrides.
-    @State var sessionWorkoutID: UUID?
     /// Custom session order (supports out-of-order training + drag reorder).
     @State var orderedIDs: [UUID] = []
     /// Superset groups: exercise id → shared group id (same id = paired).
@@ -41,13 +31,20 @@ struct ActiveSessionView: View {
     @State var draftLoad: [String: String] = [:]
     @State var draftReps: [String: String] = [:]
     @FocusState var focusedField: FieldFocus?
-    @State var restDeadline: Date?
     @State var preferredRest = 90
     @State var startedAt = Date()
     @State var showFinish = false
     @State var showAddExercise = false
     @State var replacementID: UUID?
     @State var completion: WorkoutCompletion?
+    @State var heartRate: [HealthKitService.HeartRateSample] = []
+    @State var heartRateUnavailable = false
+    @State private var page: SessionPage = .workout
+
+    private enum SessionPage: String {
+        case workout = "Workout"
+        case insights = "Insights"
+    }
 
     enum FieldFocus: Hashable {
         case headerLoad
@@ -70,11 +67,13 @@ struct ActiveSessionView: View {
     }
 
     var current: WorkoutExercise? {
-        guard exercises.indices.contains(exerciseIndex) else { return exercises.first }
-        return exercises[exerciseIndex]
+        guard exercises.indices.contains(session.exerciseIndex) else { return exercises.first }
+        return exercises[session.exerciseIndex]
     }
 
-    var totalExercises: Int { max(exercises.count, 1) }
+    private var heartRateStart: Date? {
+        healthKitManager?.isConnected == true ? workout?.date : nil
+    }
 
     func isSuperset(_ id: UUID) -> Bool {
         supersetGroup[id] != nil
@@ -100,12 +99,35 @@ struct ActiveSessionView: View {
 
             VStack(spacing: 0) {
                 topBar
-                if let current {
+                Picker("Session view", selection: Binding(
+                    get: { page },
+                    set: { nextPage in
+                        commitFocusedField()
+                        focusedField = nil
+                        page = nextPage
+                    }
+                )) {
+                    Text(SessionPage.workout.rawValue).tag(SessionPage.workout)
+                    Text(SessionPage.insights.rawValue).tag(SessionPage.insights)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, BFSpacing.pageHorizontal)
+                .padding(.bottom, BFSpacing.md)
+                if page == .insights {
+                    WorkoutInsightsView(
+                        exercises: exerciseSummaries(),
+                        history: betterFit?.getWorkoutHistory() ?? [],
+                        heartRate: heartRate,
+                        heartRateUnavailable: heartRateUnavailable,
+                        healthKitManager: healthKitManager,
+                        weightUnit: weightUnit
+                    )
+                } else if let current {
                     ScrollViewReader { proxy in
                         List {
                             exerciseHeader(current).bfLedgerListRow(inset: 0)
-                            if let restDeadline {
-                                restBar(until: restDeadline).bfLedgerListRow(inset: 0)
+                            if let deadline = session.restDeadline {
+                                restBar(until: deadline).bfLedgerListRow(inset: 0)
                             }
                             quickActions(current) {
                                 proxy.scrollTo("session-exercises", anchor: .top)
@@ -129,7 +151,7 @@ struct ActiveSessionView: View {
 
         }
         .overlay(alignment: .bottom) {
-            if let completion, isVisible, focusedField == nil {
+            if let completion, focusedField == nil {
                 WorkoutCompletionFeedback(completion: completion)
                     .id(completion.id)
                     .padding(.bottom, BFSpacing.sm)
@@ -144,24 +166,28 @@ struct ActiveSessionView: View {
             bootstrap()
             WorkoutCompletionAudio.shared.prepare()
         }
-        .onChange(of: isVisible) { _, visible in
-            if !visible {
-                commitFocusedField()
-                focusedField = nil
-                stopRest()
-                completion = nil
+        .interactiveDismissDisabled(focusedField != nil)
+        .task(id: heartRateStart) {
+            heartRate = []
+            heartRateUnavailable = false
+            guard let start = heartRateStart, let betterFit else { return }
+            do {
+                try await betterFit.healthKitService.observeWorkoutHeartRate(since: start) { readings in
+                    heartRate = readings
+                }
+            } catch {
+                if !Task.isCancelled { heartRateUnavailable = true }
             }
         }
-        .task(id: restDeadline) {
-            guard let deadline = restDeadline else { return }
+        .task(id: session.restDeadline) {
+            guard let deadline = session.restDeadline else { return }
             do {
                 try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
             } catch {
                 return
             }
-            if restDeadline == deadline { stopRest() }
+            if session.restDeadline == deadline { stopRest() }
         }
-        .onDisappear(perform: stopRest)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -186,5 +212,5 @@ struct ActiveSessionView: View {
 }
 
 #Preview {
-    ActiveSessionView(betterFit: BetterFit(), onEnd: {})
+    ActiveSessionView(betterFit: BetterFit(), session: ActiveSessionState(), onEnd: {})
 }

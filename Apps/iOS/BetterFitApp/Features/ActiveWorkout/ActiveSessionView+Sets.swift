@@ -27,7 +27,7 @@ extension ActiveSessionView {
 
     func setRow(we: WorkoutExercise, index: Int) -> some View {
         let logged = isSetCompleted(we: we, index: index)
-        let isCurrent = index == setIndex && !logged
+        let isCurrent = index == session.setIndex && !logged
         return HStack(spacing: 10) {
             Button {
                 if !logged {
@@ -200,12 +200,12 @@ extension ActiveSessionView {
 
     private func selectSet(we: WorkoutExercise, index: Int) {
         commitFocusedField()
-        setIndex = index
+        session.setIndex = index
         loadDefaults(for: we)
     }
 
     func loadDefaults(for we: WorkoutExercise) {
-        let pair = setValues(for: we, index: setIndex)
+        let pair = setValues(for: we, index: session.setIndex)
         weight = pair.load
         reps = pair.reps
         syncDraftsFromModel(we: we)
@@ -217,7 +217,7 @@ extension ActiveSessionView {
         let safeLoad = load
         let safeReps = max(1, reps)
 
-        var overrides = setOverrides[we.id] ?? defaultSets(for: we)
+        var overrides = session.setOverrides[we.id] ?? defaultSets(for: we)
         let total = max(overrides.count, setCount(for: we), index + 1)
         while overrides.count < total {
             let prev = overrides.last ?? (safeLoad, safeReps)
@@ -228,9 +228,9 @@ extension ActiveSessionView {
         for setIdx in index..<end where !isSetCompleted(we: we, index: setIdx) {
             overrides[setIdx] = (safeLoad, safeReps)
         }
-        setOverrides[we.id] = overrides
+        session.setOverrides[we.id] = overrides
 
-        if (index..<end).contains(setIndex), !isSetCompleted(we: we, index: setIndex) {
+        if (index..<end).contains(session.setIndex), !isSetCompleted(we: we, index: session.setIndex) {
             weight = safeLoad
             self.reps = safeReps
         }
@@ -244,23 +244,23 @@ extension ActiveSessionView {
         focusedField = nil
 
         let pair = setValues(for: we, index: index)
-        setIndex = index
+        session.setIndex = index
         weight = pair.load
         reps = pair.reps
         markSetCompleted(we: we, index: index, load: pair.load, reps: pair.reps)
     }
 
     func bumpSet(we: WorkoutExercise, loadDelta: Double, repsDelta: Int) {
-        let pair = setValues(for: we, index: setIndex)
+        let pair = setValues(for: we, index: session.setIndex)
         let newLoad = max(0, roundedToTenth(pair.load + loadDelta))
         let newReps = max(1, pair.reps + repsDelta)
-        updateSet(we: we, index: setIndex, load: newLoad, reps: newReps)
+        updateSet(we: we, index: session.setIndex, load: newLoad, reps: newReps)
     }
 
     func logCurrentSet() {
         guard let we = current else { return }
         // Complete whatever set is currently selected.
-        completeSet(we: we, index: setIndex)
+        completeSet(we: we, index: session.setIndex)
     }
 
     func markSetCompleted(we: WorkoutExercise, index: Int, load: Double, reps: Int) {
@@ -301,17 +301,17 @@ extension ActiveSessionView {
             let partner = exercises[partnerIdx]
             // Partner still needs this same set index.
             if !isSetCompleted(we: partner, index: index) {
-                exerciseIndex = partnerIdx
-                setIndex = index
+                session.exerciseIndex = partnerIdx
+                session.setIndex = index
                 loadDefaults(for: partner)
                 stopRest()
                 return
             }
         }
 
-        // Advance to next incomplete set on this exercise, else leave setIndex at end.
+        // Advance to next incomplete set on this exercise, else leave session.setIndex at end.
         if let nextOpen = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) }) {
-            setIndex = nextOpen
+            session.setIndex = nextOpen
             loadDefaults(for: we)
         }
         startRest()
@@ -335,8 +335,8 @@ extension ActiveSessionView {
 
         // Move the cursor back to this set so the user can re-log it.
         if let current = exercises.firstIndex(where: { $0.id == we.id }) {
-            exerciseIndex = current
-            setIndex = index
+            session.exerciseIndex = current
+            session.setIndex = index
             loadDefaults(for: we)
         }
     }
@@ -347,10 +347,10 @@ extension ActiveSessionView {
         commitFocusedField()
         focusedField = nil
 
-        var overrides = setOverrides[we.id] ?? defaultSets(for: we)
+        var overrides = session.setOverrides[we.id] ?? defaultSets(for: we)
         guard overrides.indices.contains(index) else { return }
         overrides.remove(at: index)
-        setOverrides[we.id] = overrides
+        session.setOverrides[we.id] = overrides
 
         let logged = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         completedSetIndexes[we.id] = Set(logged.map { $0 > index ? $0 - 1 : $0 })
@@ -363,8 +363,8 @@ extension ActiveSessionView {
         }
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let next = min(setIndex > index ? setIndex - 1 : setIndex, overrides.count - 1)
-        setIndex = (next..<overrides.count).first(where: { !isSetCompleted(we: we, index: $0) })
+        let next = min(session.setIndex > index ? session.setIndex - 1 : session.setIndex, overrides.count - 1)
+        session.setIndex = (next..<overrides.count).first(where: { !isSetCompleted(we: we, index: $0) })
             ?? overrides.indices.first(where: { !isSetCompleted(we: we, index: $0) })
             ?? overrides.count
         loadDefaults(for: we)
@@ -372,23 +372,23 @@ extension ActiveSessionView {
 
     func addSet(to we: WorkoutExercise) {
         let wasComplete = loggedCount(for: we) >= setCount(for: we)
-        var overrides = setOverrides[we.id] ?? defaultSets(for: we)
+        var overrides = session.setOverrides[we.id] ?? defaultSets(for: we)
         overrides.append((weight, reps))
-        setOverrides[we.id] = overrides
+        session.setOverrides[we.id] = overrides
         if var updatedWorkout = workout, let idx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
             updatedWorkout.exercises[idx].sets.append(ExerciseSet(reps: reps, weight: weight))
             betterFit?.updateActiveWorkout(updatedWorkout)
         }
         if wasComplete {
             completion = nil
-            setIndex = overrides.count - 1
+            session.setIndex = overrides.count - 1
             loadDefaults(for: we)
         }
     }
 
     func applyCurrentToAll(_ we: WorkoutExercise) {
         // Only unlogged sets from the current set onward.
-        let start = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) }) ?? setIndex
+        let start = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) }) ?? session.setIndex
         updateSet(we: we, index: start, load: weight, reps: reps, includeFollowing: true)
     }
 }

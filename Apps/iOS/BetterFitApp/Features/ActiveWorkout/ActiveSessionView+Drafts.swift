@@ -21,7 +21,7 @@ extension ActiveSessionView {
                 draftReps[draftKey(we: we, index: setIdx, kind: "reps")] = "\(pair.reps)"
             }
         }
-        let current = setValues(for: we, index: setIndex)
+        let current = setValues(for: we, index: session.setIndex)
         if focusedField != .headerLoad {
             draftLoad[draftKey(we: we, index: -1, kind: "load")] = displayLoad(current.load)
         }
@@ -58,7 +58,7 @@ extension ActiveSessionView {
     func headerLoadDraft(for we: WorkoutExercise) -> Binding<String> {
         let key = draftKey(we: we, index: -1, kind: "load")
         return Binding(
-            get: { draftLoad[key] ?? displayLoad(setValues(for: we, index: setIndex).load) },
+            get: { draftLoad[key] ?? displayLoad(setValues(for: we, index: session.setIndex).load) },
             set: { draftLoad[key] = $0 }
         )
     }
@@ -66,7 +66,7 @@ extension ActiveSessionView {
     func headerRepsDraft(for we: WorkoutExercise) -> Binding<String> {
         let key = draftKey(we: we, index: -1, kind: "reps")
         return Binding(
-            get: { draftReps[key] ?? "\(setValues(for: we, index: setIndex).reps)" },
+            get: { draftReps[key] ?? "\(setValues(for: we, index: session.setIndex).reps)" },
             set: { draftReps[key] = $0 }
         )
     }
@@ -92,17 +92,17 @@ extension ActiveSessionView {
     func commitHeaderLoad(we: WorkoutExercise) {
         let key = draftKey(we: we, index: -1, kind: "load")
         let raw = draftLoad[key] ?? ""
-        let pair = setValues(for: we, index: setIndex)
+        let pair = setValues(for: we, index: session.setIndex)
         let load = parseLoad(raw, fallback: pair.load) ?? pair.load
-        updateSet(we: we, index: setIndex, load: load, reps: pair.reps)
+        updateSet(we: we, index: session.setIndex, load: load, reps: pair.reps)
     }
 
     func commitHeaderReps(we: WorkoutExercise) {
         let key = draftKey(we: we, index: -1, kind: "reps")
         let raw = draftReps[key] ?? ""
-        let pair = setValues(for: we, index: setIndex)
+        let pair = setValues(for: we, index: session.setIndex)
         let value = parseReps(raw, fallback: pair.reps) ?? pair.reps
-        updateSet(we: we, index: setIndex, load: pair.load, reps: value)
+        updateSet(we: we, index: session.setIndex, load: pair.load, reps: value)
     }
 
     func commitSetLoad(we: WorkoutExercise, index: Int) {

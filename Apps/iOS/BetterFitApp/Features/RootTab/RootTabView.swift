@@ -42,8 +42,8 @@ struct RootTabView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AppTab = .workout
-    @State private var showActiveWorkout = false
     @State private var activeWorkoutId: UUID?
+    @State private var activeSession = ActiveSessionState()
     @State private var showStopConfirmation = false
     @State private var showActiveSession = false
     @State private var showSearch = false
@@ -103,8 +103,22 @@ struct RootTabView: View {
                 guard isKeyboardVisible else { return }
                 withAnimation(.snappy(duration: 0.22)) { isKeyboardVisible = false }
             }
-        // Active session is embedded in the Workout tab (Plan → Workout mode).
-        .sheet(isPresented: $showSummary) {
+        .sheet(isPresented: $showActiveSession, onDismiss: presentWorkoutSummary) {
+            NavigationStack {
+                ActiveSessionView(
+                    betterFit: betterFit,
+                    session: activeSession,
+                    theme: theme,
+                    healthKitManager: healthKitManager,
+                    onEnd: completeWorkout,
+                    onFinishedSummary: { summaryData = $0 }
+                )
+                .toolbar(.hidden, for: .navigationBar)
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSummary, onDismiss: { summaryData = nil }) {
             if let summaryData {
                 WorkoutSummaryView(data: summaryData) {
                     showSummary = false
@@ -208,6 +222,10 @@ struct RootTabView: View {
 
     // MARK: - Workout actions
 
+    private func presentWorkoutSummary() {
+        showSummary = summaryData != nil
+    }
+
     private func completeWorkout() {
         if let workout = betterFit.getActiveWorkout() {
             var completedWorkout = workout
@@ -231,7 +249,6 @@ struct RootTabView: View {
         selectedTab = .workout
 
         if hasActiveWorkout {
-            // Resume — jump straight into the live session.
             betterFit.resumeWorkout()
             NotificationCenter.default.post(name: .workoutResumed, object: activeWorkoutId)
             showActiveSession = true
@@ -249,6 +266,7 @@ struct RootTabView: View {
         }
 
         workoutToStart.date = .now
+        activeSession = ActiveSessionState()
         betterFit.startWorkout(workoutToStart)
         activeWorkoutId = workoutToStart.id
         NotificationCenter.default.post(name: .workoutStarted, object: workoutToStart.id)
@@ -262,47 +280,18 @@ struct RootTabView: View {
         switch tab {
         case .workout:
             NavigationStack {
-                ZStack {
-                    WorkoutHomeView(
-                        betterFit: betterFit,
-                        theme: theme,
-                        healthKitManager: healthKitManager,
-                        planManager: planManager,
-                        isGuest: isGuest,
-                        user: user,
-                        hasActiveWorkout: hasActiveWorkout,
-                        onSearch: { showSearch = true },
-                        onProfile: { showProfile = true },
-                        onStartWorkout: startOrResumeWorkout
-                    )
-                    .opacity(showActiveSession ? 0 : 1)
-                    .allowsHitTesting(!showActiveSession)
-                    .accessibilityHidden(showActiveSession)
-
-                    if hasActiveWorkout {
-                        ActiveSessionView(
-                            betterFit: betterFit,
-                            theme: theme,
-                            onEnd: completeWorkout,
-                            onClose: {
-                                showActiveSession = false
-                                if hasActiveWorkout {
-                                    betterFit.pauseWorkout()
-                                    NotificationCenter.default.post(name: .workoutPaused, object: activeWorkoutId)
-                                }
-                            },
-                            onFinishedSummary: { data in
-                                summaryData = data
-                                showSummary = true
-                            },
-                            embeddedInTab: true,
-                            isVisible: showActiveSession
-                        )
-                        .opacity(showActiveSession ? 1 : 0)
-                        .allowsHitTesting(showActiveSession)
-                        .accessibilityHidden(!showActiveSession)
-                    }
-                }
+                WorkoutHomeView(
+                    betterFit: betterFit,
+                    theme: theme,
+                    healthKitManager: healthKitManager,
+                    planManager: planManager,
+                    isGuest: isGuest,
+                    user: user,
+                    hasActiveWorkout: hasActiveWorkout,
+                    onSearch: { showSearch = true },
+                    onProfile: { showProfile = true },
+                    onStartWorkout: startOrResumeWorkout
+                )
                 .toolbar(.hidden, for: .navigationBar)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

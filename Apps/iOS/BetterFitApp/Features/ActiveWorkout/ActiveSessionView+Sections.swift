@@ -11,47 +11,57 @@ extension ActiveSessionView {
     // MARK: - Top bar
 
     var topBar: some View {
-        HStack(spacing: 12) {
+        let latestBPM = heartRate.last?.bpm.formatted(.number.precision(.fractionLength(0)))
+        return HStack(spacing: 12) {
             Button {
                 closeSession()
             } label: {
-                Image(systemName: embeddedInTab ? "chevron.down" : "xmark")
+                Image(systemName: "chevron.down")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(BFColors.textSecondary(for: colorScheme))
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(embeddedInTab ? "Back to plan" : "Close")
+            .accessibilityLabel("Back to plan")
 
-            Text(sessionTitle)
-                .font(BFTypography.footnote)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(workout?.name ?? "Workout")
+                    .font(BFTypography.headline)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Image(systemName: "heart.fill")
+                        .accessibilityHidden(true)
+                    Text("\(latestBPM ?? "—") BPM")
+                        .accessibilityLabel("Heart rate")
+                        .accessibilityValue(latestBPM.map { "\($0) beats per minute" } ?? "No reading")
+                        .accessibilityIdentifier("session-heart-rate")
+                }
+                .font(BFTypography.captionEmphasis)
                 .monospacedDigit()
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                .frame(maxWidth: .infinity)
+            }
 
+            Spacer(minLength: 0)
             Text(startedAt, style: .timer)
-                .font(BFTypography.subheadlineEmphasis)
+                .font(BFTypography.specValue)
                 .monospacedDigit()
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 .padding(.trailing, 6)
+                .accessibilityIdentifier("session-elapsed-time")
         }
         .padding(.horizontal, 16)
+        .padding(.top, BFSpacing.sm)
         .padding(.bottom, 10)
-    }
-
-    var sessionTitle: String {
-        let name = workout?.name ?? "Session"
-        return "\(name) · \(String(format: "%02d", exerciseIndex + 1)) of \(String(format: "%02d", totalExercises))"
     }
 
     // MARK: - Exercise header
 
     func exerciseHeader(_ we: WorkoutExercise) -> some View {
         let total = max(setCount(for: we), 1)
-        let currentSet = min(setIndex + 1, total)
+        let currentSet = min(session.setIndex + 1, total)
         return VStack(alignment: .leading, spacing: 0) {
             BFEyebrow(
-                text: "Exercise \(String(format: "%02d", exerciseIndex + 1)) · \(regionLabel(we))",
+                text: "Exercise \(String(format: "%02d", session.exerciseIndex + 1)) · \(regionLabel(we))",
                 color: BFColors.accentText(for: colorScheme)
             )
             Text(we.exercise.name)
@@ -177,7 +187,7 @@ extension ActiveSessionView {
             }
             Spacer()
             Button("+15s") {
-                restDeadline = deadline.addingTimeInterval(15)
+                session.restDeadline = deadline.addingTimeInterval(15)
             }
             .font(BFTypography.footnoteEmphasis)
             .foregroundStyle(BFColors.accentText(for: colorScheme))
@@ -281,7 +291,7 @@ extension ActiveSessionView {
             Button(hasSuperset ? "Unlink superset" : "Superset next", systemImage: "link") {
                 toggleSuperset(withNextOf: exercise.id)
             }
-            .disabled(!hasSuperset && exerciseIndex + 1 >= exercises.count)
+            .disabled(!hasSuperset && session.exerciseIndex + 1 >= exercises.count)
             Button("Remove exercise", systemImage: "trash", role: .destructive) {
                 removeExercise(exercise)
             }

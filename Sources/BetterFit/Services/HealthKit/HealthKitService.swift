@@ -81,7 +81,7 @@ public final class HealthKitService: Sendable {
     // MARK: - Properties
 
     #if os(iOS) || os(watchOS)
-        private let healthStore: HKHealthStore?
+        let healthStore: HKHealthStore?
 
         /// Types we want to read from HealthKit
         private var readTypes: Set<HKObjectType> {
@@ -389,6 +389,7 @@ public final class HealthKitService: Sendable {
             return nil
         #endif
     }
+
 
     // MARK: - Writing Data
 

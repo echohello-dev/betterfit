@@ -32,6 +32,7 @@ struct WorkoutHomeView: View {
     @State var gymProfiles = GymProfileStore().load()
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
+    @State private var startAfterPreviewDismisses = false
     /// When set, the add-exercise sheet swaps this exercise in place (Replace flow).
     @State var replaceTargetId: UUID?
     #if DEBUG
@@ -189,14 +190,23 @@ struct WorkoutHomeView: View {
             )
             .presentationDetents([.large])
         }
-        .sheet(item: $workoutPreview) { preview in
+        .sheet(item: $workoutPreview, onDismiss: startWorkoutAfterPreview) { preview in
             WorkoutPreviewScreen(
                 theme: theme,
                 workout: preview,
                 onAdopt: { replaceWorkoutPreview(preview) },
-                onStart: { startPreview(preview) }
+                onStart: {
+                    replaceWorkoutPreview(preview)
+                    startAfterPreviewDismisses = true
+                }
             )
         }
+    }
+
+    private func startWorkoutAfterPreview() {
+        guard startAfterPreviewDismisses else { return }
+        startAfterPreviewDismisses = false
+        onStartWorkout()
     }
 }
 #Preview {
