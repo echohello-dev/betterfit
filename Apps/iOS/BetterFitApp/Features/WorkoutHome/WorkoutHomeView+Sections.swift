@@ -52,6 +52,13 @@ extension WorkoutHomeView {
 
     var quickActions: some View {
         BFQuickActions(items: [
+            BFQuickAction(
+                systemImage: "dumbbell.fill",
+                label: gymProfiles.active.name,
+                accessibilityIdentifier: "plan-gym"
+            ) {
+                showGym = true
+            },
             BFQuickAction(systemImage: "arrow.left.arrow.right", label: "Swap session") {
                 cycleSession()
             },
@@ -61,9 +68,6 @@ extension WorkoutHomeView {
             },
             BFQuickAction(systemImage: "clock", label: "Trim to 30 min") {
                 trimToThirty()
-            },
-            BFQuickAction(systemImage: "dumbbell.fill", label: "Gym") {
-                showEquipment = true
             },
         ])
     }
@@ -326,41 +330,6 @@ extension WorkoutHomeView {
                 }
             }
             .padding(.top, 8)
-        }
-    }
-
-    // MARK: - Equipment sheet
-
-    var equipmentSheet: some View {
-        NavigationStack {
-            List {
-                ForEach(Equipment.allCases, id: \.self) { eq in
-                    Button {
-                        if availableEquipment.contains(eq) {
-                            availableEquipment.remove(eq)
-                        } else {
-                            availableEquipment.insert(eq)
-                        }
-                    } label: {
-                        HStack {
-                            Text(eq.rawValue.capitalized)
-                                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                            Spacer()
-                            if availableEquipment.contains(eq) {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(BFColors.accentText(for: colorScheme))
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Equipment")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showEquipment = false }
-                }
-            }
         }
     }
 }

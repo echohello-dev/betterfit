@@ -11,6 +11,7 @@ struct BFQuickAction: Identifiable {
     let id = UUID()
     let systemImage: String
     let label: String
+    var accessibilityIdentifier: String?
     var action: () -> Void = {}
 }
 
@@ -30,6 +31,9 @@ struct BFQuickActions: View {
                             Text(item.label)
                                 .font(BFTypography.footnoteEmphasis)
                                 .foregroundStyle(BFColors.textPrimary(for: scheme))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: 180)
                         }
                         .padding(.horizontal, 16)
                         .frame(height: BFControlSize.minTapTarget)
@@ -42,6 +46,7 @@ struct BFQuickActions: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(item.accessibilityIdentifier ?? item.label)
                 }
             }
             .padding(.horizontal, BFSpacing.pageHorizontal)
