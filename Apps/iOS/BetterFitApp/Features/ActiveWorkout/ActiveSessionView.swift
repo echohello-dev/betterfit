@@ -46,7 +46,6 @@ struct ActiveSessionView: View {
     @State var showFinish = false
     @State var showAddExercise = false
     @State var replacementID: UUID?
-    @State var editMode: EditMode = .inactive
 
     enum FieldFocus: Hashable {
         case headerLoad
@@ -100,20 +99,26 @@ struct ActiveSessionView: View {
             VStack(spacing: 0) {
                 topBar
                 if let current {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            exerciseHeader(current)
+                    ScrollViewReader { proxy in
+                        List {
+                            exerciseHeader(current).bfLedgerListRow(inset: 0)
                             if let restDeadline {
-                                restBar(until: restDeadline)
+                                restBar(until: restDeadline).bfLedgerListRow(inset: 0)
                             }
-                            quickActions(current)
-                            if !editMode.isEditing {
-                                setsSection(current)
+                            quickActions(current) {
+                                proxy.scrollTo("session-exercises", anchor: .top)
                             }
-                            sessionOrderSection
+                            .bfLedgerListRow(inset: 0)
+                            setsSection(current)
+                            sessionOrderSection { index in
+                                jumpTo(index)
+                                proxy.scrollTo("session-sets", anchor: .top)
+                            }
                             finishButton
+                                .padding(.bottom, BFSpacing.xxl)
+                                .bfLedgerListRow(inset: 0)
                         }
-                        .padding(.bottom, BFSpacing.xxl)
+                        .bfLedgerList()
                     }
                 } else {
                     emptyState
@@ -122,7 +127,7 @@ struct ActiveSessionView: View {
 
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if current != nil && !editMode.isEditing && focusedField == nil {
+            if current != nil && focusedField == nil {
                 dock
             }
         }

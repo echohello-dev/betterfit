@@ -59,13 +59,6 @@ extension WorkoutHomeView {
             ) {
                 showGym = true
             },
-            BFQuickAction(
-                systemImage: isEditingWorkout ? "checkmark" : "pencil",
-                label: isEditingWorkout ? "Done editing" : "Edit workout",
-                accessibilityIdentifier: "plan-edit-workout"
-            ) {
-                isEditingWorkout.toggle()
-            },
             BFQuickAction(systemImage: "arrow.left.arrow.right", label: "Swap session") {
                 cycleSession()
             },
@@ -80,56 +73,57 @@ extension WorkoutHomeView {
 
     // MARK: - The work
 
+    @ViewBuilder
     var workList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(
-                label: "The work",
-                trailing: "\(exercises.reduce(0) { $0 + $1.sets }) sets"
-            )
+        let totalSets = exercises.reduce(0) { $0 + $1.sets }
+        BFSectionRule(label: "The work", trailing: "\(totalSets) sets · Swipe to edit")
+            .bfLedgerListRow()
 
-            ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
-                HStack(spacing: 0) {
-                    Button {
-                        selectedExercise = exercise
-                    } label: {
-                        BFLedgerRow(
-                            gutter: String(format: "%02d", index + 1),
-                            gutterAccent: index == 0,
-                            title: exercise.name,
-                            meta: exerciseSummary(exercise, index: index),
-                            accentEdge: index == 0
-                        ) {
-                            if !isEditingWorkout {
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(exercise.name)
-                    .accessibilityValue(exerciseSummary(exercise, index: index))
-                    .accessibilityIdentifier("plan-exercise-\(index)")
-                    .contextMenu { exerciseActions(exercise, at: index) }
-
-                    if isEditingWorkout {
-                        Menu {
-                            exerciseActions(exercise, at: index)
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
-                                .contentShape(Rectangle())
-                                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                        }
-                        .accessibilityLabel("Manage \(exercise.name)")
-                        .accessibilityIdentifier("plan-exercise-actions-\(index)")
-                    }
+        ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
+            let summary = exerciseSummary(exercise, index: index)
+            Button {
+                selectedExercise = exercise
+            } label: {
+                BFLedgerRow(
+                    gutter: String(format: "%02d", index + 1),
+                    gutterAccent: index == 0,
+                    title: exercise.name,
+                    meta: summary,
+                    accentEdge: index == 0
+                ) {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                        .accessibilityHidden(true)
                 }
+                .contentShape(Rectangle())
             }
-
-            BFAddRow { showAddExercise = true }
+            .buttonStyle(.plain)
+            .accessibilityLabel(exercise.name)
+            .accessibilityValue(summary)
+            .accessibilityIdentifier("plan-exercise-\(index)")
+            .swipeActions(edge: .leading) {
+                Button { selectedExercise = exercise } label: {
+                    Label("Edit sets", systemImage: "pencil")
+                }
+                .tint(BFColors.textSecondary(for: .light))
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { remove(exercise) } label: {
+                    Label("Remove exercise", systemImage: "trash")
+                }
+                .tint(BFColors.surfaceRaised(for: .dark))
+                Button { replaceExercise(exercise) } label: {
+                    Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .tint(BFColors.textSecondary(for: .light))
+            }
+            .contextMenu { exerciseOrderActions(exercise, at: index) }
+            .bfLedgerListRow()
         }
+
+        BFAddRow { showAddExercise = true }
+            .bfLedgerListRow()
     }
 
     private func exerciseSummary(_ exercise: PlannedExercise, index: Int) -> String {
@@ -141,7 +135,7 @@ extension WorkoutHomeView {
     }
 
     @ViewBuilder
-    private func exerciseActions(_ exercise: PlannedExercise, at index: Int) -> some View {
+    private func exerciseOrderActions(_ exercise: PlannedExercise, at index: Int) -> some View {
         if index > 0 {
             Button { moveExercise(from: index, to: index - 1) } label: {
                 Label("Move up", systemImage: "arrow.up")
@@ -152,12 +146,6 @@ extension WorkoutHomeView {
                 Label("Move down", systemImage: "arrow.down")
             }
         }
-        Button { selectedExercise = exercise } label: {
-            Label("Edit sets", systemImage: "pencil")
-        }
-        Button { replaceExercise(exercise) } label: {
-            Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath")
-        }
         if supersets.isLinked(exercise.id) {
             Button { supersets.unlink(exercise.id) } label: {
                 Label("Break superset", systemImage: "link.badge.plus")
@@ -166,9 +154,6 @@ extension WorkoutHomeView {
             Button { pairSuperset(currentIndex: index, withIndex: index + 1) } label: {
                 Label("Superset with next", systemImage: "link")
             }
-        }
-        Button(role: .destructive) { remove(exercise) } label: {
-            Label("Remove exercise", systemImage: "trash")
         }
     }
 

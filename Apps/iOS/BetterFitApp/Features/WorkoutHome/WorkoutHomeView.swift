@@ -28,14 +28,11 @@ struct WorkoutHomeView: View {
     @State var source = "suggested"
     @State var showAddExercise = false
     @State var showGym = false
-    @State var isEditingWorkout = false
     @State var gymProfiles = GymProfileStore().load()
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
     /// When set, the add-exercise sheet swaps this exercise in place (Replace flow).
     @State var replaceTargetId: UUID?
-    /// Collapses the large title into a compact search nav when the user scrolls.
-    @State var isScrolled = false
     #if DEBUG
         @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = true
     #else
@@ -120,28 +117,18 @@ struct WorkoutHomeView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // Anchor used to detect scroll past the large title.
-                Color.clear
-                    .frame(height: 0)
-                    .id("plan-scroll-top")
-
-                header
-                quickActions
-                    .padding(.top, 14)
-                    .padding(.bottom, 4)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    workList
-                    if !hasActiveWorkout && !isEditingWorkout {
-                        otherSessions
-                    }
-                }
-                .padding(.horizontal, BFSpacing.pageHorizontal)
+        List {
+            header.bfLedgerListRow(inset: 0)
+            quickActions
+                .padding(.top, 14)
+                .padding(.bottom, 4)
+                .bfLedgerListRow(inset: 0)
+            workList
+            if !hasActiveWorkout {
+                otherSessions.bfLedgerListRow()
             }
         }
-        .modifier(PlanScrollCollapseModifier(isScrolled: $isScrolled))
+        .bfLedgerList()
         .bfBackground(theme: theme)
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -211,49 +198,6 @@ struct WorkoutHomeView: View {
         }
     }
 }
-// MARK: - Scroll collapse (search nav)
-
-private struct PlanScrollCollapseModifier: ViewModifier {
-    @Binding var isScrolled: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top > 28
-            } action: { _, scrolled in
-                guard scrolled != isScrolled else { return }
-                withAnimation(.snappy(duration: 0.22)) {
-                    isScrolled = scrolled
-                }
-            }
-        } else {
-            content.background {
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: PlanScrollOffsetKey.self,
-                        value: -geo.frame(in: .named("plan-scroll")).minY
-                    )
-                }
-            }
-            .coordinateSpace(name: "plan-scroll")
-            .onPreferenceChange(PlanScrollOffsetKey.self) { offset in
-                let scrolled = offset > 28
-                guard scrolled != isScrolled else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isScrolled = scrolled
-                }
-            }
-        }
-    }
-}
-
-private struct PlanScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 #Preview {
     NavigationStack {
         WorkoutHomeView(betterFit: BetterFit(), theme: .defaultTheme, demoMode: true)

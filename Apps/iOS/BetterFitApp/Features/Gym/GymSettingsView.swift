@@ -27,20 +27,17 @@ struct GymSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    equipmentQuickActions
-                        .padding(.top, BFSpacing.md)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        locationsSection
-                        equipmentSection
-                    }
-                    .padding(.horizontal, BFSpacing.pageHorizontal)
-                }
-                .padding(.bottom, BFSpacing.lg)
+            List {
+                header.bfLedgerListRow(inset: 0)
+                equipmentQuickActions
+                    .padding(.top, BFSpacing.md)
+                    .bfLedgerListRow(inset: 0)
+                locationsSection
+                equipmentSection
+                    .padding(.bottom, BFSpacing.lg)
+                    .bfLedgerListRow()
             }
+            .bfLedgerList()
             .bfPageBackground()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -88,76 +85,71 @@ struct GymSettingsView: View {
 
     // MARK: - Locations
 
+    @ViewBuilder
     private var locationsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(
-                label: "Locations",
-                trailing: "\(profiles.profiles.count) saved"
-            )
+        BFSectionRule(label: "Locations", trailing: "\(profiles.profiles.count) saved · Swipe to edit")
+            .bfLedgerListRow()
 
-            ForEach(profiles.profiles) { profile in
-                locationRow(profile)
-            }
-
-            BFAddRow(label: "Add a location") {
-                renamingID = nil
-                draftName = ""
-                isEditingLocation = true
-            }
-            .accessibilityIdentifier("gym-add-location")
+        ForEach(profiles.profiles) { profile in
+            locationRow(profile)
+                .bfLedgerListRow()
         }
+
+        BFAddRow(label: "Add a location") {
+            renamingID = nil
+            draftName = ""
+            isEditingLocation = true
+        }
+        .accessibilityIdentifier("gym-add-location")
+        .bfLedgerListRow()
     }
 
     private func locationRow(_ profile: GymProfile) -> some View {
         let isActive = profile.id == profiles.activeID
-        return HStack(spacing: 0) {
+        return Button {
+            profiles.select(profile.id)
+            commit()
+        } label: {
+            BFLedgerRow(
+                systemImage: "mappin.and.ellipse",
+                title: profile.name,
+                meta: "\(profile.equipment.count) of \(Equipment.allCases.count) equipment",
+                accentEdge: isActive
+            ) {
+                if isActive {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(BFColors.accentText(for: scheme))
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gym-location-row")
+        .accessibilityLabel(profile.name)
+        .accessibilityValue(isActive ? "Active" : "")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .swipeActions(edge: .leading) {
             Button {
-                profiles.select(profile.id)
-                commit()
+                renamingID = profile.id
+                draftName = profile.name
+                isEditingLocation = true
             } label: {
-                BFLedgerRow(
-                    systemImage: "mappin.and.ellipse",
-                    title: profile.name,
-                    meta: "\(profile.equipment.count) of \(Equipment.allCases.count) equipment",
-                    accentEdge: isActive
-                ) {
-                    if isActive {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(BFColors.accentText(for: scheme))
-                            .accessibilityHidden(true)
-                    }
-                }
+                Label("Rename", systemImage: "pencil")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("gym-location-row")
-            .accessibilityLabel(profile.name)
-            .accessibilityValue(isActive ? "Active" : "")
-            .accessibilityAddTraits(isActive ? .isSelected : [])
-
-            Menu {
-                Button {
-                    renamingID = profile.id
-                    draftName = profile.name
-                    isEditingLocation = true
+            .tint(BFColors.textSecondary(for: .light))
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if profiles.profiles.count > 1 {
+                Button(role: .destructive) {
+                    profiles.remove(profile.id)
+                    commit()
                 } label: {
-                    Label("Rename", systemImage: "pencil")
+                    Label("Remove", systemImage: "trash")
                 }
-                if profiles.profiles.count > 1 {
-                    Button(role: .destructive) {
-                        profiles.remove(profile.id)
-                        commit()
-                    } label: {
-                        Label("Remove", systemImage: "trash")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(BFColors.textSecondary(for: scheme))
-                    .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
-                    .contentShape(Rectangle())
+                .tint(BFColors.surfaceRaised(for: .dark))
             }
-            .accessibilityLabel("Manage \(profile.name)")
         }
     }
 

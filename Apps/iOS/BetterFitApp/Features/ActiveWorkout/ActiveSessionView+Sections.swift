@@ -198,17 +198,9 @@ extension ActiveSessionView {
 
     // MARK: - Quick actions
 
-    func quickActions(_ we: WorkoutExercise) -> some View {
+    func quickActions(_ we: WorkoutExercise, onShowExercises: @escaping () -> Void) -> some View {
         let items: [BFQuickAction] = [
-            BFQuickAction(
-                systemImage: editMode.isEditing ? "checkmark" : "pencil",
-                label: editMode.isEditing ? "Done editing" : "Edit workout",
-                accessibilityIdentifier: "session-edit-workout"
-            ) {
-                commitFocusedField()
-                focusedField = nil
-                editMode = editMode.isEditing ? .inactive : .active
-            },
+            BFQuickAction(systemImage: "list.bullet", label: "Exercises", action: onShowExercises),
             BFQuickAction(systemImage: "doc.on.doc", label: "Same for all sets") {
                 applyCurrentToAll(we)
             },

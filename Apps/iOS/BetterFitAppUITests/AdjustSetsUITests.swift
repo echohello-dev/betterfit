@@ -36,20 +36,17 @@ final class AdjustSetsUITests: XCTestCase {
             ).firstMatch.waitForExistence(timeout: 3),
             "Workout tab should show today's plan")
 
-        // Verify the work list is present
-        XCTAssertTrue(
-            app.buttons["Add exercise"].waitForExistence(timeout: 2),
-            "Work list should offer adding exercises")
+        let addExercise = app.buttons["Add exercise"]
+        for _ in 0..<4 where !addExercise.isHittable { app.swipeUp() }
+        XCTAssertTrue(addExercise.isHittable, "Work list should offer adding exercises")
     }
 
     func testPlanShowsPlannedExercises() throws {
         navigateToPlan()
 
-        // Each planned exercise renders its set count ("3 sets" …)
-        let setRows = app.staticTexts.matching(
-            NSPredicate(format: "label ENDSWITH 'sets'")
-        )
-        XCTAssertGreaterThan(setRows.count, 0, "Expected at least one planned exercise with sets")
+        let first = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue((first.value as? String)?.contains("sets") == true)
     }
 
     // MARK: - Exercise Detail (adjust sets)
@@ -102,20 +99,35 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertEqual(liveReps.value as? String, "13")
     }
 
-    func testPlanEditModeCanReorderExercises() throws {
+    func testPlanCanReorderExercisesFromContextMenu() throws {
         navigateToPlan()
         let first = app.buttons["plan-exercise-0"]
         let second = app.buttons["plan-exercise-1"]
         let firstName = first.label
         let secondName = second.label
 
-        app.buttons["plan-edit-workout"].tap()
-        let actions = app.buttons["plan-exercise-actions-0"]
-        XCTAssertTrue(actions.waitForExistence(timeout: 5))
-        actions.tap()
+        first.press(forDuration: 0.8)
         app.buttons["Move down"].tap()
         XCTAssertEqual(first.label, secondName)
         XCTAssertEqual(second.label, firstName)
+    }
+
+    func testPlanExerciseSwipesEditAndRemove() throws {
+        navigateToPlan()
+        let first = app.buttons["plan-exercise-0"]
+        let secondName = app.buttons["plan-exercise-1"].label
+
+        let leadingEdge = first.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        let trailingEdge = first.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        leadingEdge.press(forDuration: 0.05, thenDragTo: trailingEdge, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.navigationBars["Exercise Details"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+
+        first.swipeLeft()
+        let remove = app.buttons["Remove exercise"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertEqual(first.label, secondName)
     }
 
     func testLiveSwapKeepsPreviouslyLoggedSets() throws {
@@ -127,11 +139,11 @@ final class AdjustSetsUITests: XCTestCase {
         let logFirstSet = app.buttons["Complete set 1"]
         XCTAssertFalse(logFirstSet.exists)
 
-        app.buttons["Edit workout"].tap()
-        let secondExercise = app.buttons["session-exercise-actions-1"]
+        app.buttons["Exercises"].tap()
+        let secondExercise = app.buttons["session-exercise-1"]
         for _ in 0..<4 where !secondExercise.isHittable { app.swipeUp() }
         XCTAssertTrue(secondExercise.isHittable)
-        secondExercise.tap()
+        secondExercise.swipeLeft()
         app.buttons["Swap exercise"].tap()
 
         let replacement = app.buttons.matching(
@@ -141,14 +153,33 @@ final class AdjustSetsUITests: XCTestCase {
         replacement.tap()
         app.buttons["Swap exercise"].tap()
         XCTAssertTrue(secondExercise.waitForExistence(timeout: 5))
-        XCTAssertEqual(secondExercise.label, "Manage Incline Dumbbell Press")
+        XCTAssertEqual(secondExercise.label, "Incline Dumbbell Press")
 
-        let firstExercise = app.buttons["session-exercise-actions-0"]
+        let firstExercise = app.buttons["session-exercise-0"]
         for _ in 0..<4 where !firstExercise.isHittable { app.swipeDown() }
         XCTAssertTrue(firstExercise.isHittable)
-        firstExercise.tap()
-        XCTAssertTrue(app.buttons["Move down"].waitForExistence(timeout: 5))
+        firstExercise.swipeLeft()
         XCTAssertFalse(app.buttons["Remove exercise"].exists)
+        XCTAssertTrue((firstExercise.value as? String)?.hasPrefix("1 of") == true)
+    }
+
+    func testRemovingEarlierSetKeepsLaterSetLogged() throws {
+        navigateToPlan()
+        app.buttons["Start workout"].tap()
+        let second = app.buttons["Complete set 2"]
+        for _ in 0..<4 where !second.isHittable { app.swipeUp() }
+        XCTAssertTrue(second.isHittable)
+        second.tap()
+
+        let first = app.descendants(matching: .any)["session-set-0"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.swipeLeft()
+        let remove = app.buttons["Remove set"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        let reps = app.textFields["session-set-reps-0"]
+        XCTAssertTrue(reps.waitForExistence(timeout: 5))
+        XCTAssertFalse(reps.isEnabled)
     }
 
     // MARK: - Recovery Insights
