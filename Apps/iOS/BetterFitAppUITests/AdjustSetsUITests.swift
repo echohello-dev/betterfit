@@ -49,6 +49,31 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertTrue((first.value as? String)?.contains("sets") == true)
     }
 
+    func testPlanAddsCatalogueExerciseFoundByAlias() {
+        navigateToPlan()
+
+        let addExercise = app.buttons["Add exercise"]
+        for _ in 0..<4 where !addExercise.isHittable { app.swipeUp() }
+        XCTAssertTrue(addExercise.isHittable)
+        addExercise.tap()
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("cable row")
+
+        let match = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Seated Cable Row'")).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(app.staticTexts["Back • Lats • Biceps"].waitForExistence(timeout: 5))
+        app.buttons["exercise-picker-confirm"].tap()
+
+        let added = app.buttons.matching(NSPredicate(format: "label == 'Seated Cable Row'")).firstMatch
+        for _ in 0..<4 where !added.isHittable { app.swipeUp() }
+        XCTAssertTrue(added.isHittable)
+        XCTAssertTrue((added.value as? String)?.contains("4 sets") == true)
+    }
+
     // MARK: - Exercise Detail (adjust sets)
 
     func testSelectExerciseOpensDetails() throws {
@@ -151,7 +176,7 @@ final class AdjustSetsUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(replacement.waitForExistence(timeout: 5))
         replacement.tap()
-        app.buttons["Swap exercise"].tap()
+        app.buttons["exercise-picker-confirm"].tap()
         XCTAssertTrue(secondExercise.waitForExistence(timeout: 5))
         XCTAssertEqual(secondExercise.label, "Incline Dumbbell Press")
 

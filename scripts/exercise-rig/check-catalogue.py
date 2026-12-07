@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory(prefix="catalogue-check-") as work:
     (work / "main.swift").write_text((HERE / "catalogue-checks.swift").read_text())
     binary = work / "check"
     subprocess.run(["swiftc", "-O", str(work / "main.swift"),
+                    str(ROOT / "Sources/BetterFit/Models/Exercise.swift"),
                     str(ROOT / "Sources/BetterFit/Models/ExerciseTemplate.swift"),
                     str(ROOT / "Apps/iOS/BetterFitApp/Components/ExerciseRig/ExerciseDemoCatalog.swift"),
                     "-o", str(binary)], check=True)

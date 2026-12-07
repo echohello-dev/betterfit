@@ -476,8 +476,7 @@ extension AppSearchView {
         }
 
         // Exercises
-        for exercise in ExerciseTemplate.allTemplates
-        where exercise.name.lowercased().contains(needle) {
+        for exercise in ExerciseTemplate.search(needle) {
             let exerciseCategory = categories.first { $0.id == "exercises" } ?? categories[0]
             results.append(
                 SearchResult(

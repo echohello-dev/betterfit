@@ -38,12 +38,14 @@ enum ExerciseSortOption: String, CaseIterable {
 // MARK: - Selectable Exercise
 
 struct SelectableExercise: Identifiable, Equatable {
-    let id: UUID
-    let name: String
-    let category: ExerciseCategory
-    let muscleGroups: [String]
+    let template: ExerciseTemplate
     let usageCount: Int
     var isSelected: Bool = false
+
+    var id: UUID { template.id }
+    var name: String { template.name }
+    var category: ExerciseCategory { template.workoutCategory }
+    var muscleGroups: [String] { template.muscleGroupNames }
 
     static func == (lhs: SelectableExercise, rhs: SelectableExercise) -> Bool {
         lhs.id == rhs.id && lhs.isSelected == rhs.isSelected
@@ -55,6 +57,7 @@ struct SelectableExercise: Identifiable, Equatable {
 struct ExercisePickerView: View {
     @Environment(\.colorScheme) var colorScheme
     let theme: AppTheme
+    var usageByName: [String: Int] = [:]
     let onAdd: ([SelectableExercise]) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -77,17 +80,16 @@ struct ExercisePickerView: View {
         }
 
         // Filter by search
-        if !searchText.isEmpty {
-            result = result.filter {
-                $0.name.localizedCaseInsensitiveContains(searchText)
-                    || $0.muscleGroups.contains { $0.localizedCaseInsensitiveContains(searchText) }
-            }
-        }
+        let matches = Set(ExerciseTemplate.search(searchText).map(\.id))
+        result = result.filter { matches.contains($0.id) }
 
         // Sort
         switch sortOption {
         case .mostUsed:
-            result.sort { $0.usageCount > $1.usageCount }
+            result.sort {
+                if $0.usageCount == $1.usageCount { return $0.name < $1.name }
+                return $0.usageCount > $1.usageCount
+            }
         case .alphabetical:
             result.sort { $0.name < $1.name }
         case .recentlyAdded:
@@ -317,79 +319,12 @@ struct ExercisePickerView: View {
     }
 
     private func loadExercises() {
-        // Demo exercises
-        exercises = [
-            SelectableExercise(
-                id: UUID(), name: "Bench Press", category: .push,
-                muscleGroups: ["Chest", "Triceps"], usageCount: 24),
-            SelectableExercise(
-                id: UUID(), name: "Incline Dumbbell Press", category: .push,
-                muscleGroups: ["Upper Chest", "Shoulders"], usageCount: 18),
-            SelectableExercise(
-                id: UUID(), name: "Overhead Press", category: .push,
-                muscleGroups: ["Shoulders", "Triceps"], usageCount: 15),
-            SelectableExercise(
-                id: UUID(), name: "Tricep Dips", category: .push,
-                muscleGroups: ["Triceps", "Chest"], usageCount: 12),
-            SelectableExercise(
-                id: UUID(), name: "Push-ups", category: .push, muscleGroups: ["Chest", "Triceps"],
-                usageCount: 8),
-
-            SelectableExercise(
-                id: UUID(), name: "Deadlift", category: .pull,
-                muscleGroups: ["Back", "Hamstrings"], usageCount: 22),
-            SelectableExercise(
-                id: UUID(), name: "Pull-ups", category: .pull, muscleGroups: ["Lats", "Biceps"],
-                usageCount: 20),
-            SelectableExercise(
-                id: UUID(), name: "Barbell Row", category: .pull, muscleGroups: ["Back", "Biceps"],
-                usageCount: 16),
-            SelectableExercise(
-                id: UUID(), name: "Lat Pulldown", category: .pull, muscleGroups: ["Lats"],
-                usageCount: 14),
-            SelectableExercise(
-                id: UUID(), name: "Face Pulls", category: .pull,
-                muscleGroups: ["Rear Delts", "Traps"], usageCount: 10),
-
-            SelectableExercise(
-                id: UUID(), name: "Squat", category: .legs, muscleGroups: ["Quads", "Glutes"],
-                usageCount: 26),
-            SelectableExercise(
-                id: UUID(), name: "Romanian Deadlift", category: .legs,
-                muscleGroups: ["Hamstrings", "Glutes"], usageCount: 18),
-            SelectableExercise(
-                id: UUID(), name: "Leg Press", category: .legs, muscleGroups: ["Quads", "Glutes"],
-                usageCount: 14),
-            SelectableExercise(
-                id: UUID(), name: "Lunges", category: .legs, muscleGroups: ["Quads", "Glutes"],
-                usageCount: 12),
-            SelectableExercise(
-                id: UUID(), name: "Calf Raises", category: .legs, muscleGroups: ["Calves"],
-                usageCount: 8),
-
-            SelectableExercise(
-                id: UUID(), name: "Plank", category: .core, muscleGroups: ["Core"], usageCount: 16),
-            SelectableExercise(
-                id: UUID(), name: "Cable Crunches", category: .core, muscleGroups: ["Abs"],
-                usageCount: 10),
-            SelectableExercise(
-                id: UUID(), name: "Hanging Leg Raises", category: .core,
-                muscleGroups: ["Lower Abs"], usageCount: 8),
-
-            SelectableExercise(
-                id: UUID(), name: "Running", category: .cardio, muscleGroups: ["Cardio"],
-                usageCount: 12),
-            SelectableExercise(
-                id: UUID(), name: "Rowing Machine", category: .cardio,
-                muscleGroups: ["Cardio", "Back"], usageCount: 6),
-
-            SelectableExercise(
-                id: UUID(), name: "Clean and Press", category: .compound,
-                muscleGroups: ["Full Body"], usageCount: 4),
-            SelectableExercise(
-                id: UUID(), name: "Thrusters", category: .compound, muscleGroups: ["Full Body"],
-                usageCount: 3),
-        ]
+        exercises = ExerciseTemplate.allTemplates.map { template in
+            let count = ([template.name] + template.aliases).reduce(0) { count, name in
+                count + usageByName[name.lowercased(), default: 0]
+            }
+            return SelectableExercise(template: template, usageCount: count)
+        }
     }
 }
 
