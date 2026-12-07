@@ -265,6 +265,7 @@ extension ActiveSessionView {
                     logCurrentSet()
                 }
             }
+            .accessibilityIdentifier("session-primary-action")
 
             BFDockButton(systemImage: "timer", label: "Start rest timer") {
                 startRest()

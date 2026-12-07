@@ -121,7 +121,7 @@ final class AdjustSetsUITests: XCTestCase {
     func testLiveSwapKeepsPreviouslyLoggedSets() throws {
         navigateToPlan()
         app.buttons["Start workout"].tap()
-        let logButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log '")).firstMatch
+        let logButton = app.buttons["session-primary-action"]
         XCTAssertTrue(logButton.waitForExistence(timeout: 5))
         logButton.tap()
         let logFirstSet = app.buttons["Complete set 1"]
