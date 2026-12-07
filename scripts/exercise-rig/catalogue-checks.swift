@@ -24,6 +24,10 @@ for unsupported in [
 require(ExerciseDemoCatalog.entry(for: "pull-up", in: entries)?.slug == "pull-up", "Punctuation alias mismatch")
 require(ExerciseDemoCatalog.entry(for: " LEG CURL ", in: entries)?.slug == "leg-curl", "Normalization mismatch")
 require(ExerciseDemoCatalog.entry(for: "Calf Raises", in: entries)?.slug == "calf-raise", "Workout-plan plural mismatch")
+require(ExerciseDemoCatalog.entry(for: "Tricep Pushdowns", in: entries)?.slug == "cable-tricep-pushdown",
+        "Missing rig for the workout-plan name")
+require(ExerciseDemoCatalog.entry(for: "Band Tricep Pushdown", in: entries) == nil,
+        "A band pushdown must not inherit the cable rig")
 require(entries.filter { $0.generated != nil }.count == 8, "Generated-video availability drift")
 for entry in entries {
     for style in [ExerciseDemoStyle.ink, .toon] {

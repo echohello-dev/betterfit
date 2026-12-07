@@ -62,7 +62,7 @@ final class AdjustSetsUITests: XCTestCase {
         search.tap()
         search.typeText("cable row")
 
-        let match = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Seated Cable Row'")).firstMatch
+        let match = app.buttons["exercise-picker-Seated Cable Row"]
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         match.tap()
         XCTAssertTrue(app.staticTexts["Back • Lats • Biceps"].waitForExistence(timeout: 5))
@@ -98,6 +98,27 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["REPS"].exists, "Set editor should show the reps column")
         XCTAssertTrue(app.buttons["Save"].exists, "Detail sheet should offer Save")
         XCTAssertTrue(app.buttons["Cancel"].exists, "Detail sheet should offer Cancel")
+        XCTAssertGreaterThan(app.buttons["Save"].frame.midY, app.frame.midY)
+        XCTAssertGreaterThan(app.buttons["Cancel"].frame.midY, app.frame.midY)
+        XCTAssertTrue(app.buttons["Add set"].exists)
+    }
+
+    func testPlanSetSwipeRemovesOnlyTheSelectedSet() {
+        navigateToPlan()
+        openExerciseDetailSheet()
+
+        let row = app.descendants(matching: .any)["planned-set-0"].firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.swipeLeft()
+        let remove = app.buttons["planned-remove-set-0"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 4))
+        remove.tap()
+        app.buttons["Save"].tap()
+
+        let first = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue((first.value as? String)?.contains("3 sets") == true)
     }
 
     func testEditedSetsCarryIntoSessionWithoutChangingLaterSets() throws {
@@ -145,7 +166,7 @@ final class AdjustSetsUITests: XCTestCase {
         let leadingEdge = first.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
         let trailingEdge = first.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
         leadingEdge.press(forDuration: 0.05, thenDragTo: trailingEdge, withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(app.navigationBars["Exercise Details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(exerciseDetailTitle.waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
 
         first.swipeLeft()
@@ -171,9 +192,7 @@ final class AdjustSetsUITests: XCTestCase {
         secondExercise.swipeLeft()
         app.buttons["Swap exercise"].tap()
 
-        let replacement = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH 'Incline Dumbbell Press'")
-        ).firstMatch
+        let replacement = app.buttons["exercise-picker-Incline Dumbbell Press"]
         XCTAssertTrue(replacement.waitForExistence(timeout: 5))
         replacement.tap()
         app.buttons["exercise-picker-confirm"].tap()
@@ -246,6 +265,10 @@ final class AdjustSetsUITests: XCTestCase {
 
     // MARK: - Helper Methods
 
+    private var exerciseDetailTitle: XCUIElement {
+        app.descendants(matching: .any)["planned-exercise-title"].firstMatch
+    }
+
     private func navigateToPlan() {
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5))
 
@@ -266,10 +289,8 @@ final class AdjustSetsUITests: XCTestCase {
             "First planned exercise should be marked as the focus exercise")
         focusRow.tap()
 
-        let sheetTitle = app.navigationBars["Exercise Details"].firstMatch
-        let setEditor = app.staticTexts["Tap a value to edit"]
         XCTAssertTrue(
-            sheetTitle.waitForExistence(timeout: 10) || setEditor.waitForExistence(timeout: 5),
+            exerciseDetailTitle.waitForExistence(timeout: 5),
             "Tapping an exercise row should open its detail sheet")
     }
 }

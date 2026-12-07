@@ -120,6 +120,10 @@ extension ActiveSessionView {
                     .frame(width: 28, alignment: .leading)
             }
 
+            if let thumbnail = ExerciseDemoThumbnail.image(for: we.exercise.name, style: exerciseDemoStyle) {
+                BFLedgerThumbnail(image: thumbnail)
+            }
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(we.exercise.name)

@@ -29,38 +29,20 @@ extension ExerciseDetailSheet {
 
     // MARK: - Quick actions
 
-    var quickActionButtons: some View {
-        HStack(spacing: 12) {
-            quickActionButton(icon: "arrow.triangle.2.circlepath", label: "Swap exercise") {
+    var exerciseActions: some View {
+        HStack(spacing: BFSpacing.sm) {
+            BFDockButton(
+                systemImage: "arrow.triangle.2.circlepath", label: "Swap exercise", size: BFControlSize.minTapTarget
+            ) {
                 dismiss(); onReplace()
             }
-            quickActionButton(icon: "link", label: "Superset") {
+            BFDockButton(systemImage: "link", label: "Superset", size: BFControlSize.minTapTarget) {
                 dismiss(); onSuperset()
             }
-            quickActionButton(icon: "trash", label: "Remove exercise") {
+            BFDockButton(systemImage: "trash", label: "Remove exercise", size: BFControlSize.minTapTarget) {
                 dismiss(); onDelete()
             }
         }
-    }
-
-    func quickActionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(BFColors.surfaceRaised(for: colorScheme))
-                        .frame(width: 48, height: 48)
-                    Image(systemName: icon)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                }
-                Text(label)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Style

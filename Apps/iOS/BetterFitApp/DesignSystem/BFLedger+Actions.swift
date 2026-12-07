@@ -60,27 +60,36 @@ struct BFQuickActions: View {
 /// (primary pill + square companions). Sits above the tab bar via safeAreaInset.
 struct BFGlassDock<Content: View>: View {
     var horizontalPadding: CGFloat = 12
+    var cornerRadius: CGFloat = BFRadius.pill
+    var usesLiquidGlass = false
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let controls = HStack(alignment: .center, spacing: 8) {
             content
         }
         .frame(maxWidth: .infinity, minHeight: BFControlSize.buttonLarge, alignment: .center)
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background {
-            Capsule(style: .continuous)
-                .fill(reduceTransparency
-                      ? BFColors.backgroundElevated(for: scheme)
-                      : BFColors.glassFillStrong(for: scheme))
-                .overlay {
-                    Capsule(style: .continuous)
-                        .stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+
+        Group {
+            if #available(iOS 26.0, *), usesLiquidGlass, !reduceTransparency {
+                controls.glassEffect(.regular, in: shape)
+            } else {
+                controls.background {
+                    shape
+                        .fill(reduceTransparency
+                              ? BFColors.backgroundElevated(for: scheme)
+                              : BFColors.glassFillStrong(for: scheme))
+                        .overlay {
+                            shape.stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+                        }
+                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14), radius: 18, y: 6)
                 }
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14), radius: 18, y: 6)
+            }
         }
         .padding(.horizontal, horizontalPadding)
     }
@@ -141,27 +150,39 @@ struct BFDockPrimaryButton: View {
 struct BFDockButton: View {
     let systemImage: String
     let label: String
+    var size: CGFloat = BFControlSize.buttonLarge
     var action: () -> Void = {}
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(BFColors.textPrimary(for: scheme))
-                .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
-                .background {
-                    Circle()
-                        .fill(BFColors.glassHighlight(for: scheme))
-                        .overlay {
-                            Circle().stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
-                        }
-                }
-                .contentShape(Circle())
+            BFDockIcon(systemImage: systemImage, size: size)
         }
         .buttonStyle(.plain)
-        .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
+        .frame(width: size, height: size)
         .accessibilityLabel(label)
+    }
+}
+
+struct BFDockIcon: View {
+    let systemImage: String
+    var size: CGFloat = BFControlSize.buttonLarge
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(BFColors.textPrimary(for: scheme))
+            .frame(width: size, height: size)
+            .background {
+                Circle()
+                    .fill(BFColors.glassHighlight(for: scheme))
+                    .overlay {
+                        Circle().stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+                    }
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Circle())
     }
 }
 

@@ -5,6 +5,7 @@ import SwiftUI
 /// The same independently authored movement in the user's preferred display style.
 struct ExerciseDemoView: View {
     let exerciseName: String
+    var fillsWidth = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -23,9 +24,9 @@ struct ExerciseDemoView: View {
 
     var body: some View {
         content
-            .aspectRatio((1 + CGFloat(5).squareRoot()) / 2, contentMode: .fit)
-            .frame(maxWidth: verticalSizeClass == .compact ? 340 : 618)
-            .clipShape(RoundedRectangle(cornerRadius: BFRadius.card, style: .continuous))
+            .aspectRatio(fillsWidth ? 16.0 / 9.0 : (1 + CGFloat(5).squareRoot()) / 2, contentMode: .fit)
+            .frame(maxWidth: fillsWidth ? .infinity : (verticalSizeClass == .compact ? 340 : 618))
+            .clipShape(RoundedRectangle(cornerRadius: fillsWidth ? 0 : BFRadius.card, style: .continuous))
             .overlay(alignment: .topTrailing) { badge }
             .overlay(alignment: .topLeading) {
                 if entry != nil { stylePicker }

@@ -24,6 +24,7 @@ struct BFLedgerRow<Trailing: View>: View {
     var gutter: String? = nil
     var gutterAccent = false
     var systemImage: String? = nil
+    var thumbnail: Image?
     let title: String
     var meta: String? = nil
     var dim = false
@@ -34,7 +35,9 @@ struct BFLedgerRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            if let systemImage {
+            if let thumbnail {
+                BFLedgerThumbnail(image: thumbnail)
+            } else if let systemImage {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(BFColors.surfaceRaised(for: scheme))
@@ -97,6 +100,7 @@ extension BFLedgerRow where Trailing == EmptyView {
         gutter: String? = nil,
         gutterAccent: Bool = false,
         systemImage: String? = nil,
+        thumbnail: Image? = nil,
         title: String,
         meta: String? = nil,
         dim: Bool = false,
@@ -105,11 +109,26 @@ extension BFLedgerRow where Trailing == EmptyView {
         self.gutter = gutter
         self.gutterAccent = gutterAccent
         self.systemImage = systemImage
+        self.thumbnail = thumbnail
         self.title = title
         self.meta = meta
         self.dim = dim
         self.accentEdge = accentEdge
         self.trailing = EmptyView()
+    }
+}
+
+struct BFLedgerThumbnail: View {
+    let image: Image
+
+    var body: some View {
+        image
+            .resizable()
+            .scaledToFill()
+            .frame(width: 72, height: 46)
+            .clipShape(RoundedRectangle(cornerRadius: BFRadius.small))
+            .accessibilityLabel("Exercise model preview")
+            .accessibilityIdentifier("exercise-model-preview")
     }
 }
 

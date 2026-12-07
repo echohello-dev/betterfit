@@ -8,6 +8,7 @@ import SwiftUI
 
 struct WorkoutHomeView: View {
     @Environment(\.colorScheme) var colorScheme
+    @AppStorage(ExerciseDemoStyle.storageKey) var exerciseDemoStyle = ExerciseDemoStyle.ink
     @ObservedObject var supersets = BFSupersetStore.shared
 
     let betterFit: BetterFit
@@ -186,7 +187,7 @@ struct WorkoutHomeView: View {
                     }
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         }
         .sheet(item: $workoutPreview) { preview in
             WorkoutPreviewScreen(
