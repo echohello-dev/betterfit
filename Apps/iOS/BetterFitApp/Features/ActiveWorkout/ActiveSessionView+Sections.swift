@@ -43,8 +43,7 @@ extension ActiveSessionView {
 
             Spacer(minLength: 0)
             Text(startedAt, style: .timer)
-                .font(BFTypography.specValue)
-                .monospacedDigit()
+                .font(BFTypography.elapsedTime)
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 .padding(.trailing, 6)
                 .accessibilityIdentifier("session-elapsed-time")
@@ -149,7 +148,7 @@ extension ActiveSessionView {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: 46)
+            .frame(minHeight: 46)
             .background(
                 RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
                     .fill(BFColors.surfaceRaised(for: colorScheme))

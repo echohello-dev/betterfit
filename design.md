@@ -116,11 +116,11 @@ User-selectable themes may change the background atmosphere and the density of y
 
 Typography should feel sturdy and immediate.
 
-- Use BBH Hegarty for branded display headings when licensed assets are available.
+- Use BBH Hegarty for branded headings and prominent values when licensed assets are available.
 - Fall back to a heavy rounded system face for headings.
 - Use the native system typeface for interface copy and controls.
 - Use bold, high-contrast headings and sentence case for most labels.
-- Use monospaced digits for timers, weights, reps, percentages, and changing statistics.
+- Use monospaced digits for live timers and compact figures.
 - Use uppercase labels sparingly for compact section markers, with generous tracking.
 - Support Dynamic Type. Do not fix layouts around one text size.
 
@@ -175,7 +175,7 @@ Cards group related decisions or information. They use a solid surface, a subtle
 
 ### Data
 
-Make the conclusion more prominent than the chart. Show the current value, a short label, and the next useful interpretation. Charts should use restrained axes and semantic color, with yellow reserved for the series the person is actually being asked to act on. Timers and changing values use monospaced digits so they do not jitter.
+Make the conclusion more prominent than the chart. Show the current value, a short label, and the next useful interpretation. Charts should use restrained axes and semantic color, with yellow reserved for the series the person is actually being asked to act on. Live timers use monospaced digits to keep their width steady.
 
 ### Empty And Loading States
 
@@ -234,7 +234,7 @@ The brand is strong, direct, useful, adaptive, encouraging, and human. It should
 
 BetterFit is a two-colour brand: electric yellow #FFD60A and black, with white as reversed ink. Do not introduce any additional accent hue. Use heavy geometric typography and compressed forms inspired by weight plates and repetition. For product UI, use a calm dark-first system with #0B0B0D backgrounds, #17171B surfaces, subtle hairline borders, white primary text, and muted gray secondary text, with yellow #FFD60A carrying the single primary action and always paired with black ink. Use the yellow ladder for status and recovery — bright #FFE860, base #FFD60A, deep #C9A800, dim #7A6600 — where brightness ramps up as readiness improves, always paired with a word or label; express danger by inverting the control rather than adding a red hue. Amber stays a small indicator only — a dot, a bar segment, an icon — and never a fill.
 
-Use bold headings, native system body text, and monospaced digits for weights, reps, timers, percentages, and stats. Build on a 4-point spacing rhythm with 20-point page margins, flat solid cards, continuous 16-point corners, 54-point primary buttons, and 44-point minimum tap targets. Float the navigation and the primary action as translucent blurred chrome over the scrolling page, and keep the primary action in thumb reach at the bottom; keep content surfaces flat and opaque. Put frequent operations in a quick-action strip and row operations on swipe. Prefer native navigation and controls. Use restrained SF Symbols and short, responsive motion. Invent BetterFit's own screen hierarchy rather than restating another fitness app's layout. Avoid glossy gradients, excessive shadows, dashboard clutter, generic AI visuals, motivational cliches, shame, and macho gym imagery.
+Use the title font for prominent values, native system body text, and monospaced digits for live timers and compact figures. Build on a 4-point spacing rhythm with 20-point page margins, flat solid cards, continuous 16-point corners, 54-point primary buttons, and 44-point minimum tap targets. Float the navigation and the primary action as translucent blurred chrome over the scrolling page, and keep the primary action in thumb reach at the bottom; keep content surfaces flat and opaque. Put frequent operations in a quick-action strip and row operations on swipe. Prefer native navigation and controls. Use restrained SF Symbols and short, responsive motion. Invent BetterFit's own screen hierarchy rather than restating another fitness app's layout. Avoid glossy gradients, excessive shadows, dashboard clutter, generic AI visuals, motivational cliches, shame, and macho gym imagery.
 
 Write short, active copy in plain training language. Explain recommendations when it builds trust. Celebrate effort and consistency without hype. The result must support light and dark appearance, Dynamic Type, VoiceOver, Reduce Motion, one-handed use, and WCAG AA contrast.
 

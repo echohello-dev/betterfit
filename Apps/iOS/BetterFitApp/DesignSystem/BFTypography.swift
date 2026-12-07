@@ -7,9 +7,9 @@ import SwiftUI
 // MARK: - BF Typography
 //
 // Type pairings (design system):
-//   Display  → BBH Hegarty (hero, titles)
+//   Display  → BBH Hegarty (hero, titles, prominent values)
 //   UI       → system SF (body, controls, labels)
-//   Numeric  → system SF monospaced digits (timers, weights, reps, stats)
+//   Numeric  → system SF monospaced digits (live timers and compact values)
 
 enum BFTypography {
 
@@ -24,6 +24,11 @@ enum BFTypography {
     static var title2: Font { display(22, relativeTo: .title2) }
     /// Screen head (Plan / Body / Log).
     static var screenTitle: Font { display(26, relativeTo: .title2) }
+    static var readout: Font { display(64, relativeTo: .largeTitle) }
+    static var stepperValue: Font { largeTitle }
+    static var setValue: Font { title1 }
+    static var statLarge: Font { title1 }
+    static var specValue: Font { title2 }
 
     // MARK: UI (system)
 
@@ -43,12 +48,8 @@ enum BFTypography {
 
     // MARK: Numeric (tabular / mono digits)
 
-    static let readout = Font.system(size: 64, weight: .bold).monospacedDigit()
     static let timerDisplay = Font.system(size: 40, weight: .bold).monospacedDigit()
-    static let stepperValue = Font.system(size: 34, weight: .bold).monospacedDigit()
-    static let setValue = Font.system(size: 28, weight: .bold).monospacedDigit()
-    static let statLarge = Font.system(size: 28, weight: .bold).monospacedDigit()
-    static let specValue = Font.system(size: 22, weight: .bold).monospacedDigit()
+    static let elapsedTime = Font.system(size: 22, weight: .bold).monospacedDigit()
     static let statMedium = Font.system(size: 20, weight: .bold).monospacedDigit()
     static let statSmall = Font.system(size: 15, weight: .semibold).monospacedDigit()
     static let gutter = Font.system(size: 15, weight: .bold).monospacedDigit()

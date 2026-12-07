@@ -63,6 +63,8 @@ struct BFSpecStrip: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.value)
                         .font(BFTypography.specValue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .foregroundStyle(ink ?? BFColors.textPrimary(for: scheme))
                     Text(item.label)
                         .font(BFTypography.eyebrow)
