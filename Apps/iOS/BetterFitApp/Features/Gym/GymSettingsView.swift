@@ -130,6 +130,7 @@ struct GymSettingsView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("gym-location-row")
             .accessibilityLabel(profile.name)
             .accessibilityValue(isActive ? "Active" : "")
             .accessibilityAddTraits(isActive ? .isSelected : [])
