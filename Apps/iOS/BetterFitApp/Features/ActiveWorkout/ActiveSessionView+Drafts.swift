@@ -15,7 +15,7 @@ extension ActiveSessionView {
             let pair = setValues(for: we, index: setIdx)
             // Don't overwrite the field the user is actively typing in.
             if focusedField != .setLoad(setIdx) {
-                draftLoad[draftKey(we: we, index: setIdx, kind: "load")] = BFFormat.trimmed(pair.load)
+                draftLoad[draftKey(we: we, index: setIdx, kind: "load")] = displayLoad(pair.load)
             }
             if focusedField != .setReps(setIdx) {
                 draftReps[draftKey(we: we, index: setIdx, kind: "reps")] = "\(pair.reps)"
@@ -23,14 +23,18 @@ extension ActiveSessionView {
         }
         let current = setValues(for: we, index: setIndex)
         if focusedField != .headerLoad {
-            draftLoad[draftKey(we: we, index: -1, kind: "load")] = BFFormat.trimmed(current.load)
+            draftLoad[draftKey(we: we, index: -1, kind: "load")] = displayLoad(current.load)
         }
         if focusedField != .headerReps {
             draftReps[draftKey(we: we, index: -1, kind: "reps")] = "\(current.reps)"
         }
     }
 
-    /// Parse kg input. Empty/invalid → fallback (never invent 0 over a real value).
+    func displayLoad(_ kilograms: Double) -> String {
+        BFFormat.trimmed(weightUnit.convert(kilograms, from: .kg))
+    }
+
+    /// Converts the displayed unit back to the session's kilograms.
     func parseLoad(_ raw: String, fallback: Double?) -> Double? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return fallback }
@@ -38,8 +42,9 @@ extension ActiveSessionView {
             .replacingOccurrences(of: ",", with: ".")
             .filter { $0.isNumber || $0 == "." }
         if cleaned.isEmpty || cleaned == "." { return fallback }
-        guard let value = Double(cleaned) else { return fallback }
-        return max(0, value)
+        guard let value = Double(cleaned), value.isFinite else { return fallback }
+        if let fallback, displayLoad(fallback) == trimmed { return fallback }
+        return WeightUnitSetting.kg.convert(value, from: weightUnit)
     }
 
     func parseReps(_ raw: String, fallback: Int?) -> Int? {
@@ -53,7 +58,7 @@ extension ActiveSessionView {
     func headerLoadDraft(for we: WorkoutExercise) -> Binding<String> {
         let key = draftKey(we: we, index: -1, kind: "load")
         return Binding(
-            get: { draftLoad[key] ?? BFFormat.trimmed(setValues(for: we, index: setIndex).load) },
+            get: { draftLoad[key] ?? displayLoad(setValues(for: we, index: setIndex).load) },
             set: { draftLoad[key] = $0 }
         )
     }
@@ -69,7 +74,7 @@ extension ActiveSessionView {
     func setLoadDraft(we: WorkoutExercise, index: Int) -> Binding<String> {
         let key = draftKey(we: we, index: index, kind: "load")
         return Binding(
-            get: { draftLoad[key] ?? BFFormat.trimmed(setValues(for: we, index: index).load) },
+            get: { draftLoad[key] ?? displayLoad(setValues(for: we, index: index).load) },
             set: { draftLoad[key] = $0 }
         )
     }
@@ -125,20 +130,5 @@ extension ActiveSessionView {
         case .setReps(let setIdx): commitSetReps(we: we, index: setIdx)
         case .none: break
         }
-    }
-
-    func commitAllDrafts(we: WorkoutExercise) {
-        commitHeaderLoad(we: we)
-        commitHeaderReps(we: we)
-        let total = setCount(for: we)
-        for setIdx in 0..<total where !isSetCompleted(we: we, index: setIdx) {
-            commitSetLoad(we: we, index: setIdx)
-            commitSetReps(we: we, index: setIdx)
-        }
-    }
-
-    func commitAllDraftsIfPossible() {
-        guard let we = current else { return }
-        commitAllDrafts(we: we)
     }
 }

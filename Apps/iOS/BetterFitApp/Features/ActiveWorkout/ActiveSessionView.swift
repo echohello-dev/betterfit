@@ -9,6 +9,7 @@ import SwiftUI
 struct ActiveSessionView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
 
     let betterFit: BetterFit?
     var theme: AppTheme = .defaultTheme
@@ -18,6 +19,7 @@ struct ActiveSessionView: View {
     var onFinishedSummary: ((WorkoutSummaryData) -> Void)? = nil
     /// When true, rendered inside the Workout tab (no modal chrome expectations).
     var embeddedInTab = false
+    var isVisible = true
 
     @State var exerciseIndex = 0
     @State var setIndex = 0
@@ -47,6 +49,7 @@ struct ActiveSessionView: View {
     @State var restTimer: Timer?
     @State var showFinish = false
     @State var showAddExercise = false
+    @State var replacementID: UUID?
     @State var editMode: EditMode = .inactive
 
     enum FieldFocus: Hashable {
@@ -57,6 +60,7 @@ struct ActiveSessionView: View {
     }
 
     var workout: Workout? { betterFit?.getActiveWorkout() }
+    var weightUnit: WeightUnitSetting { WeightUnitSetting(rawValue: weightUnitRaw) ?? .lbs }
 
     /// Exercises in the user's working order.
     var exercises: [WorkoutExercise] {
@@ -113,22 +117,33 @@ struct ActiveSessionView: View {
                                 restBar
                             }
                             quickActions(current)
-                            setsSection(current)
+                            if !editMode.isEditing {
+                                setsSection(current)
+                            }
                             sessionOrderSection
                             finishButton
                         }
-                        .padding(.bottom, 140)
+                        .padding(.bottom, BFSpacing.xxl)
                     }
                 } else {
                     emptyState
                 }
             }
 
-            if current != nil {
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if current != nil && !editMode.isEditing && focusedField == nil {
                 dock
             }
         }
         .onAppear(perform: bootstrap)
+        .onChange(of: isVisible) { _, visible in
+            if !visible {
+                commitFocusedField()
+                focusedField = nil
+                stopRest()
+            }
+        }
         .onDisappear {
             timer?.invalidate()
             restTimer?.invalidate()
@@ -147,8 +162,8 @@ struct ActiveSessionView: View {
             Button("Finish & save") { finish() }
             Button("Keep training", role: .cancel) {}
         }
-        .sheet(isPresented: $showAddExercise) {
-            AddExerciseSheet(theme: theme) { planned in
+        .sheet(isPresented: $showAddExercise, onDismiss: { replacementID = nil }) {
+            AddExerciseSheet(theme: theme, isReplacing: replacementID != nil) { planned in
                 addExercise(planned)
             }
             .presentationDetents([.medium, .large])

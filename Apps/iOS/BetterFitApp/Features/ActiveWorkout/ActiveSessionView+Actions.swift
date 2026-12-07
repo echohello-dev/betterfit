@@ -48,7 +48,7 @@ extension ActiveSessionView {
     func advanceExercise() {
         ensureOrderSeeded()
         // Next incomplete exercise after the current one (supports out-of-order).
-        let start = exerciseIndex + 1
+        let start = min(exerciseIndex + 1, exercises.count)
         if let next = (start..<exercises.count).first(where: {
             loggedCount(for: exercises[$0]) < setCount(for: exercises[$0])
         }) {
@@ -68,7 +68,7 @@ extension ActiveSessionView {
 
     func jumpTo(_ index: Int) {
         guard exercises.indices.contains(index) else { return }
-        commitAllDraftsIfPossible()
+        commitFocusedField()
         exerciseIndex = index
         let we = exercises[index]
         setIndex = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) })
@@ -107,14 +107,14 @@ extension ActiveSessionView {
             name: workout?.name ?? "Session",
             duration: duration,
             exercises: exercises.map { we in
-                let done = loggedCount(for: we)
                 let pairs = setOverrides[we.id] ?? defaultSets(for: we)
-                let best = pairs.prefix(max(done, 1)).max(by: { $0.load < $1.load })
-                let vol = pairs.prefix(done).reduce(0.0) { $0 + $1.load * Double($1.reps) }
+                let logged = pairs.indices.filter { isSetCompleted(we: we, index: $0) }.map { pairs[$0] }
+                let best = logged.max(by: { $0.load < $1.load })
+                let vol = logged.reduce(0.0) { $0 + $1.load * Double($1.reps) }
                 return WorkoutSummaryExercise(
                     name: we.exercise.name,
-                    best: best.map { "\(BFFormat.trimmed($0.load)) kg × \($0.reps)" } ?? "—",
-                    setsDone: done,
+                    best: best.map { "\(displayLoad($0.load)) \(weightUnit.rawValue) × \($0.reps)" } ?? "—",
+                    setsDone: logged.count,
                     setsPlanned: setCount(for: we),
                     volume: vol,
                     isPR: false
@@ -182,20 +182,41 @@ extension ActiveSessionView {
 
     func addExercise(_ planned: PlannedExercise) {
         guard var updatedWorkout = workout else { return }
-        let repsVal = Int(planned.reps.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()) ?? 10
-        let weightVal = Double(planned.targetWeight?.components(separatedBy: CharacterSet.decimalDigits.inverted).joined() ?? "0") ?? 0
-        let sets = (0..<planned.sets).map { _ in ExerciseSet(reps: repsVal, weight: weightVal) }
-        let exercise = Exercise(
-            name: planned.name,
-            equipmentRequired: .other,
-            muscleGroups: planned.muscleGroups.compactMap { MuscleGroup(rawValue: $0.lowercased()) }
-        )
-        let we = WorkoutExercise(exercise: exercise, sets: sets)
-        updatedWorkout.exercises.append(we)
+        let addition = planned.toWorkoutExercise()
+        let focusedID = current?.id
+        if let replacementID {
+            guard let index = updatedWorkout.exercises.firstIndex(where: { $0.id == replacementID }),
+                loggedCount(for: updatedWorkout.exercises[index]) == 0
+            else { return }
+            updatedWorkout.exercises[index] = addition
+            unlinkSuperset(replacementID)
+            updateExerciseList(updatedWorkout, focus: focusedID == replacementID ? addition.id : focusedID)
+        } else {
+            updatedWorkout.exercises.append(addition)
+            updateExerciseList(updatedWorkout, focus: focusedID)
+        }
+    }
+
+    func removeExercise(_ exercise: WorkoutExercise) {
+        guard var updatedWorkout = workout, loggedCount(for: exercise) == 0 else { return }
+        let focusedID = current?.id
+        updatedWorkout.exercises.removeAll { $0.id == exercise.id }
+        unlinkSuperset(exercise.id)
+        updateExerciseList(updatedWorkout, focus: focusedID)
+    }
+
+    private func updateExerciseList(_ updatedWorkout: Workout, focus id: UUID?) {
+        let previousID = current?.id
         betterFit?.updateActiveWorkout(updatedWorkout)
-        ensureOrderSeeded()
-        if !orderedIDs.contains(we.id) {
-            orderedIDs.append(we.id)
+        orderedIDs = updatedWorkout.exercises.map(\.id)
+        exerciseIndex = id.flatMap { orderedIDs.firstIndex(of: $0) }
+            ?? max(0, min(exerciseIndex, orderedIDs.count - 1))
+        if let current, current.id != previousID {
+            focusedField = nil
+            setIndex = (0..<setCount(for: current)).first(where: { !isSetCompleted(we: current, index: $0) })
+                ?? setCount(for: current)
+            loadDefaults(for: current)
+            stopRest()
         }
     }
 

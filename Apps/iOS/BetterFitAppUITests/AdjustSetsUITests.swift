@@ -72,10 +72,83 @@ final class AdjustSetsUITests: XCTestCase {
             app.staticTexts["Sets"].waitForExistence(timeout: 5),
             "Detail sheet should list the sets section")
         XCTAssertTrue(app.staticTexts["Tap a value to edit"].exists, "Set editor should be editable")
-        XCTAssertTrue(app.staticTexts["KG"].exists, "Set editor should show the weight column")
+        XCTAssertTrue(app.staticTexts["KG"].exists || app.staticTexts["LBS"].exists)
         XCTAssertTrue(app.staticTexts["REPS"].exists, "Set editor should show the reps column")
         XCTAssertTrue(app.buttons["Save"].exists, "Detail sheet should offer Save")
         XCTAssertTrue(app.buttons["Cancel"].exists, "Detail sheet should offer Cancel")
+    }
+
+    func testEditedSetsCarryIntoSessionWithoutChangingLaterSets() throws {
+        navigateToPlan()
+        openExerciseDetailSheet()
+
+        let plannedReps = app.textFields["planned-set-reps-1"]
+        for _ in 0..<4 where !plannedReps.isHittable { app.swipeUp() }
+        XCTAssertTrue(plannedReps.isHittable)
+        let originalReps = plannedReps.value as? String ?? ""
+        plannedReps.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        plannedReps.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: originalReps.count) + "13")
+        XCTAssertEqual(plannedReps.value as? String, "13")
+        app.buttons["Save"].tap()
+
+        let start = app.buttons["Start workout"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+
+        let liveReps = app.textFields["session-set-reps-1"]
+        XCTAssertTrue(liveReps.waitForExistence(timeout: 5))
+        XCTAssertEqual(liveReps.value as? String, "13")
+        app.buttons["Complete set 1"].tap()
+        XCTAssertEqual(liveReps.value as? String, "13")
+    }
+
+    func testPlanEditModeCanReorderExercises() throws {
+        navigateToPlan()
+        let first = app.buttons["plan-exercise-0"]
+        let second = app.buttons["plan-exercise-1"]
+        let firstName = first.label
+        let secondName = second.label
+
+        app.buttons["plan-edit-workout"].tap()
+        let actions = app.buttons["plan-exercise-actions-0"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        actions.tap()
+        app.buttons["Move down"].tap()
+        XCTAssertEqual(first.label, secondName)
+        XCTAssertEqual(second.label, firstName)
+    }
+
+    func testLiveSwapKeepsPreviouslyLoggedSets() throws {
+        navigateToPlan()
+        app.buttons["Start workout"].tap()
+        let logButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log '")).firstMatch
+        XCTAssertTrue(logButton.waitForExistence(timeout: 5))
+        logButton.tap()
+        let logFirstSet = app.buttons["Complete set 1"]
+        XCTAssertFalse(logFirstSet.exists)
+
+        app.buttons["Edit workout"].tap()
+        let secondExercise = app.buttons["session-exercise-actions-1"]
+        for _ in 0..<4 where !secondExercise.isHittable { app.swipeUp() }
+        XCTAssertTrue(secondExercise.isHittable)
+        secondExercise.tap()
+        app.buttons["Swap exercise"].tap()
+
+        let replacement = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Incline Dumbbell Press'")
+        ).firstMatch
+        XCTAssertTrue(replacement.waitForExistence(timeout: 5))
+        replacement.tap()
+        app.buttons["Swap exercise"].tap()
+        XCTAssertTrue(secondExercise.waitForExistence(timeout: 5))
+        XCTAssertEqual(secondExercise.label, "Manage Incline Dumbbell Press")
+
+        let firstExercise = app.buttons["session-exercise-actions-0"]
+        for _ in 0..<4 where !firstExercise.isHittable { app.swipeDown() }
+        XCTAssertTrue(firstExercise.isHittable)
+        firstExercise.tap()
+        XCTAssertTrue(app.buttons["Move down"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Remove exercise"].exists)
     }
 
     // MARK: - Recovery Insights
@@ -130,15 +203,8 @@ final class AdjustSetsUITests: XCTestCase {
             "Workout tab should load today's plan")
     }
 
-    /// Taps the focus exercise row and waits for the detail sheet to open.
-    ///
-    /// The sheet starts an auto-playing demo video, so its first render takes
-    /// longer than the plan screen behind it. Wait for the sheet before the
-    /// tests assert on its contents.
     private func openExerciseDetailSheet() {
-        let focusRow = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Focus exercise'")
-        ).firstMatch
+        let focusRow = app.buttons["plan-exercise-0"]
         XCTAssertTrue(
             focusRow.waitForExistence(timeout: 5),
             "First planned exercise should be marked as the focus exercise")

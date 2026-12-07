@@ -15,7 +15,7 @@ extension ExerciseDetailSheet {
             HStack(spacing: 12) {
                 Label(exercise.displayCategory.rawValue, systemImage: categoryIcon)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(categoryColor)
+                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
 
                 if !exercise.muscleGroups.isEmpty {
                     Text("•").foregroundStyle(BFColors.textSecondary(for: colorScheme))
@@ -31,28 +31,28 @@ extension ExerciseDetailSheet {
 
     var quickActionButtons: some View {
         HStack(spacing: 12) {
-            quickActionButton(icon: "arrow.triangle.2.circlepath", label: "Replace", color: .orange) {
+            quickActionButton(icon: "arrow.triangle.2.circlepath", label: "Swap exercise") {
                 dismiss(); onReplace()
             }
-            quickActionButton(icon: "link", label: "Superset", color: .purple) {
+            quickActionButton(icon: "link", label: "Superset") {
                 dismiss(); onSuperset()
             }
-            quickActionButton(icon: "trash", label: "Delete", color: .red) {
+            quickActionButton(icon: "trash", label: "Remove exercise") {
                 dismiss(); onDelete()
             }
         }
     }
 
-    func quickActionButton(icon: String, label: String, color: Color, action: @escaping () -> Void) -> some View {
+    func quickActionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 ZStack {
                     Circle()
-                        .fill(color.opacity(0.15))
+                        .fill(BFColors.surfaceRaised(for: colorScheme))
                         .frame(width: 48, height: 48)
                     Image(systemName: icon)
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(color)
+                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 }
                 Text(label)
                     .font(.caption2.weight(.medium))
@@ -65,18 +65,6 @@ extension ExerciseDetailSheet {
 
     // MARK: - Style
 
-    var gradientColors: [Color] {
-        switch exercise.displayCategory {
-        case .push: return [.blue, .cyan]
-        case .pull: return [.purple, .pink]
-        case .legs: return [.orange, .yellow]
-        case .core: return [.yellow, .orange]
-        case .cardio: return [.red, .orange]
-        case .compound: return [.green, .teal]
-        case .all: return [.gray, .secondary]
-        }
-    }
-
     var categoryIcon: String {
         switch exercise.displayCategory {
         case .push: return "arrow.up.circle"
@@ -86,18 +74,6 @@ extension ExerciseDetailSheet {
         case .cardio: return "heart"
         case .compound: return "dumbbell"
         case .all: return "figure.mixed.cardio"
-        }
-    }
-
-    var categoryColor: Color {
-        switch exercise.displayCategory {
-        case .push: return .blue
-        case .pull: return .purple
-        case .legs: return .orange
-        case .core: return .yellow
-        case .cardio: return .red
-        case .compound: return theme.accent
-        case .all: return .gray
         }
     }
 }

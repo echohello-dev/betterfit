@@ -95,17 +95,11 @@ extension ActiveSessionView {
         return VStack(alignment: .leading, spacing: 0) {
             BFSectionRule(
                 label: "Session",
-                trailing: editMode.isEditing ? "Drag to reorder" : "\(incomplete) left · tap any"
+                trailing: editMode.isEditing ? "Reorder or swap" : "\(incomplete) left · tap any"
             )
 
-            if editMode.isEditing {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, we in
-                    sessionOrderRow(we: we, index: index, showsDrag: true)
-                }
-            } else {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, we in
-                    sessionOrderRow(we: we, index: index, showsDrag: false)
-                }
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, we in
+                sessionOrderRow(we: we, index: index, isEditing: editMode.isEditing)
             }
 
             BFAddRow { showAddExercise = true }
@@ -113,7 +107,7 @@ extension ActiveSessionView {
         .padding(.horizontal, BFSpacing.pageHorizontal)
     }
 
-    func sessionOrderRow(we: WorkoutExercise, index: Int, showsDrag: Bool) -> some View {
+    func sessionOrderRow(we: WorkoutExercise, index: Int, isEditing: Bool) -> some View {
         let done = loggedCount(for: we)
         let total = setCount(for: we)
         let isCurrent = index == exerciseIndex
@@ -155,7 +149,7 @@ extension ActiveSessionView {
                 Text(
                     done >= total
                         ? "Done · \(total) sets"
-                        : "\(done)/\(total) · \(BFFormat.trimmed(pair.load)) kg × \(pair.reps)"
+                        : "\(done)/\(total) · \(displayLoad(pair.load)) \(weightUnit.rawValue) × \(pair.reps)"
                 )
                 .font(BFTypography.footnote)
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
@@ -163,7 +157,7 @@ extension ActiveSessionView {
 
             Spacer(minLength: 0)
 
-            sessionOrderTrailing(index: index, isCurrent: isCurrent, showsDrag: showsDrag, done: done, total: total)
+            sessionOrderTrailing(index: index, isCurrent: isCurrent, isEditing: isEditing, done: done, total: total)
         }
         .padding(.vertical, 12)
         .opacity(done >= total && !isCurrent ? 0.55 : 1)
@@ -183,8 +177,20 @@ extension ActiveSessionView {
         .contentShape(Rectangle())
 
         return Group {
-            if showsDrag {
-                row
+            if isEditing {
+                HStack(spacing: 0) {
+                    row
+                    Menu {
+                        sessionOrderContextMenu(we: we, index: index, isCurrent: isCurrent)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                            .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Manage \(we.exercise.name)")
+                    .accessibilityIdentifier("session-exercise-actions-\(index)")
+                }
             } else {
                 Button { jumpTo(index) } label: { row }
                     .buttonStyle(.plain)
@@ -198,24 +204,26 @@ extension ActiveSessionView {
     // MARK: - Session order row parts
 
     @ViewBuilder
-    private func sessionOrderTrailing(index: Int, isCurrent: Bool, showsDrag: Bool, done: Int, total: Int) -> some View {
-        if showsDrag {
+    private func sessionOrderTrailing(index: Int, isCurrent: Bool, isEditing: Bool, done: Int, total: Int) -> some View {
+        if isEditing {
             HStack(spacing: 4) {
                 Button {
                     moveExercise(from: index, to: index - 1)
                 } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 13, weight: .bold))
-                        .frame(width: 32, height: 32)
+                        .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
                 }
+                .accessibilityLabel("Move up")
                 .disabled(index == 0)
                 Button {
                     moveExercise(from: index, to: index + 1)
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 13, weight: .bold))
-                        .frame(width: 32, height: 32)
+                        .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
                 }
+                .accessibilityLabel("Move down")
                 .disabled(index >= exercises.count - 1)
             }
             .foregroundStyle(BFColors.textPrimary(for: colorScheme))
@@ -260,6 +268,19 @@ extension ActiveSessionView {
                 unlinkSuperset(we.id)
             } label: {
                 Label("Break superset", systemImage: "link.badge.plus")
+            }
+        }
+        if loggedCount(for: we) == 0 {
+            Button {
+                replacementID = we.id
+                showAddExercise = true
+            } label: {
+                Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button(role: .destructive) {
+                removeExercise(we)
+            } label: {
+                Label("Remove exercise", systemImage: "trash")
             }
         }
         if !isCurrent {

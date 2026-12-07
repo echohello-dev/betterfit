@@ -8,6 +8,7 @@ import SwiftUI
 
 struct WorkoutHomeView: View {
     @Environment(\.colorScheme) var colorScheme
+    @ObservedObject var supersets = BFSupersetStore.shared
 
     let betterFit: BetterFit
     let theme: AppTheme
@@ -15,9 +16,11 @@ struct WorkoutHomeView: View {
     let planManager: WorkoutPlanManager?
     let isGuest: Bool
     let user: AuthenticatedUser?
+    let hasActiveWorkout: Bool
     let demoModeOverride: Bool?
     var onSearch: () -> Void = {}
     var onProfile: () -> Void = {}
+    var onStartWorkout: () -> Void = {}
 
     @State var exercises: [PlannedExercise] = []
     @State var sessionName = "Pull Day"
@@ -25,6 +28,7 @@ struct WorkoutHomeView: View {
     @State var source = "suggested"
     @State var showAddExercise = false
     @State var showGym = false
+    @State var isEditingWorkout = false
     @State var gymProfiles = GymProfileStore().load()
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
@@ -32,16 +36,6 @@ struct WorkoutHomeView: View {
     @State var replaceTargetId: UUID?
     /// Collapses the large title into a compact search nav when the user scrolls.
     @State var isScrolled = false
-    /// Draft text for plan-mode weight/reps editing.
-    @State var draftWeight: [UUID: String] = [:]
-    @State var draftReps: [UUID: String] = [:]
-    @FocusState var focusedPlanField: PlanField?
-
-    enum PlanField: Hashable {
-        case weight(UUID)
-        case reps(UUID)
-    }
-
     #if DEBUG
         @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = true
     #else
@@ -55,9 +49,11 @@ struct WorkoutHomeView: View {
         planManager: WorkoutPlanManager? = nil,
         isGuest: Bool = false,
         user: AuthenticatedUser? = nil,
+        hasActiveWorkout: Bool = false,
         demoMode: Bool? = nil,
         onSearch: @escaping () -> Void = {},
-        onProfile: @escaping () -> Void = {}
+        onProfile: @escaping () -> Void = {},
+        onStartWorkout: @escaping () -> Void = {}
     ) {
         self.betterFit = betterFit
         self.theme = theme
@@ -65,9 +61,11 @@ struct WorkoutHomeView: View {
         self.planManager = planManager
         self.isGuest = isGuest
         self.user = user
+        self.hasActiveWorkout = hasActiveWorkout
         self.demoModeOverride = demoMode
         self.onSearch = onSearch
         self.onProfile = onProfile
+        self.onStartWorkout = onStartWorkout
     }
 
     // MARK: - Derived
@@ -136,8 +134,7 @@ struct WorkoutHomeView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     workList
-                    // Hide alternate-session picker while a workout is in progress.
-                    if betterFit.getActiveWorkout() == nil {
+                    if !hasActiveWorkout && !isEditingWorkout {
                         otherSessions
                     }
                 }
@@ -147,27 +144,16 @@ struct WorkoutHomeView: View {
         .modifier(PlanScrollCollapseModifier(isScrolled: $isScrolled))
         .bfBackground(theme: theme)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    commitFocusedPlanField()
-                    focusedPlanField = nil
-                }
-                .fontWeight(.semibold)
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) {
             topBar
         }
         .onAppear(perform: loadPlan)
-        .sheet(isPresented: $showAddExercise) {
-            AddExerciseSheet(theme: theme) { planned in
-                if let targetId = replaceTargetId,
-                   let targetIndex = exercises.firstIndex(where: { $0.id == targetId })
-                {
+        .sheet(isPresented: $showAddExercise, onDismiss: { replaceTargetId = nil }) {
+            AddExerciseSheet(theme: theme, isReplacing: replaceTargetId != nil) { planned in
+                if let targetId = replaceTargetId {
+                    guard let targetIndex = exercises.firstIndex(where: { $0.id == targetId }) else { return }
+                    BFSupersetStore.shared.unlink(targetId)
                     exercises[targetIndex] = planned
-                    replaceTargetId = nil
                 } else {
                     exercises.append(planned)
                 }
@@ -181,19 +167,20 @@ struct WorkoutHomeView: View {
             }
                 .presentationDetents([.large])
         }
-        .sheet(item: $selectedExercise) { exercise in
+        .sheet(item: $selectedExercise, onDismiss: {
+            if replaceTargetId != nil { showAddExercise = true }
+        }) { exercise in
             ExerciseDetailSheet(
                 exercise: exercise,
                 theme: theme,
                 onDelete: {
-                    exercises.removeAll { $0.id == exercise.id }
-                    persistExercises()
+                    remove(exercise)
                     selectedExercise = nil
                 },
                 onReplace: {
                     // Swap this exercise in place via the add-exercise picker.
                     replaceTargetId = exercise.id
-                    showAddExercise = true
+                    selectedExercise = nil
                 },
                 onSuperset: {
                     // Pair with the next row (or the previous one at the end),
@@ -218,21 +205,8 @@ struct WorkoutHomeView: View {
             WorkoutPreviewScreen(
                 theme: theme,
                 workout: preview,
-                onAdopt: {
-                    adoptSession(named: preview.name)
-                    if preview.name != sessionName {
-                        // If we not a different plan, keep current exercises.
-                    }
-                    exercises = preview.exercises
-                    sessionName = preview.name
-                    persistExercises()
-                },
-                onStart: {
-                    adoptSession(named: preview.name)
-                    exercises = preview.exercises
-                    sessionName = preview.name
-                    persistExercises()
-                }
+                onAdopt: { replaceWorkoutPreview(preview) },
+                onStart: { startPreview(preview) }
             )
         }
     }

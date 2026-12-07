@@ -8,7 +8,6 @@ import SwiftUI
 
 struct WorkoutPreviewScreen: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
 
     let theme: AppTheme
     let workout: WorkoutPreview
@@ -21,28 +20,12 @@ struct WorkoutPreviewScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
-
-                    BFSectionRule(label: "The work", trailing: "\(workout.exercises.count) exercises")
-
-                    ForEach(Array(workout.exercises.enumerated()), id: \.element.id) { index, exercise in
-                        BFLedgerRow(
-                            gutter: String(format: "%02d", index + 1),
-                            systemImage: "dumbbell.fill",
-                            title: exercise.name,
-                            meta: meta(for: exercise),
-                            accentEdge: index == 0
-                        ) {
-                            Text("\(exercise.sets)×\(exercise.repsValue)")
-                                .font(BFTypography.subheadlineEmphasis)
-                                .monospacedDigit()
-                        }
-                    }
-
-                    Color.clear.frame(height: 80)
+                    exerciseList
+                        .padding(.horizontal, BFSpacing.pageHorizontal)
                 }
-                .padding(.horizontal, BFSpacing.pageHorizontal)
+                .padding(.bottom, BFSpacing.lg)
             }
-            .background(BFColors.background(for: colorScheme))
+            .bfPageBackground()
             .navigationTitle(workout.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,55 +33,55 @@ struct WorkoutPreviewScreen: View {
                     Button("Close") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Adopt") {
+                    Button("Use plan") {
                         onAdopt()
                         dismiss()
                     }
-                    .fontWeight(.semibold)
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    onStart()
-                    dismiss()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 15, weight: .bold))
-                        Text("Start workout")
-                            .font(BFTypography.headline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                BFGlassDock {
+                    BFDockPrimaryButton(title: "Start workout", standalone: false, quiet: theme.quietPrimaryAction) {
+                        onStart()
+                        dismiss()
                     }
-                    .foregroundStyle(BFColors.accentInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: BFControlSize.buttonLarge)
-                    .background(Capsule(style: .continuous).fill(BFColors.accent))
+                    .accessibilityIdentifier("preview-start-workout")
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(BFColors.background(for: colorScheme))
+                .padding(.bottom, BFSpacing.sm)
+            }
+        }
+    }
+
+    private var exerciseList: some View {
+        VStack(spacing: 0) {
+            BFSectionRule(label: "The work", trailing: "\(workout.exercises.count) exercises")
+            ForEach(Array(workout.exercises.enumerated()), id: \.element.id) { index, exercise in
+                BFLedgerRow(
+                    gutter: String(format: "%02d", index + 1),
+                    title: exercise.name,
+                    meta: meta(for: exercise),
+                    accentEdge: index == 0
+                )
             }
         }
     }
 
     private var header: some View {
-        let total = max(workout.exercises.count, 1)
         let muscles = Set(workout.exercises.flatMap(\.muscleGroups)).count
         return BFHeaderBlock(
             eyebrow: "Suggested workout",
             title: workout.name,
             specs: [
-                BFSpecItem(value: "\(total)", label: "Exercises"),
+                BFSpecItem(value: "\(workout.exercises.count)", label: "Exercises"),
                 BFSpecItem(value: "\(workout.duration)'", label: "Planned"),
-                BFSpecItem(value: "\(max(muscles, 1))", label: "Muscles"),
+                BFSpecItem(value: "\(muscles)", label: "Muscles"),
             ],
             yellow: theme.prefersYellowHeaders
         )
     }
 
     private func meta(for exercise: PlannedExercise) -> String {
-        var parts: [String] = []
-        parts.append("\(exercise.sets) sets × \(exercise.repsValue)")
+        var parts = [exercise.displaySetsInfo]
         if let first = exercise.muscleGroups.first {
             parts.append(first.capitalized)
         }

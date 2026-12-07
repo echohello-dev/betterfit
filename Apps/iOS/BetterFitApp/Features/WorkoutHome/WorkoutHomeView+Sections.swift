@@ -59,10 +59,16 @@ extension WorkoutHomeView {
             ) {
                 showGym = true
             },
+            BFQuickAction(
+                systemImage: isEditingWorkout ? "checkmark" : "pencil",
+                label: isEditingWorkout ? "Done editing" : "Edit workout",
+                accessibilityIdentifier: "plan-edit-workout"
+            ) {
+                isEditingWorkout.toggle()
+            },
             BFQuickAction(systemImage: "arrow.left.arrow.right", label: "Swap session") {
                 cycleSession()
             },
-            BFQuickAction(systemImage: "pencil", label: "Edit") {},
             BFQuickAction(systemImage: "arrow.counterclockwise", label: "Repeat last") {
                 repeatLast()
             },
@@ -76,181 +82,94 @@ extension WorkoutHomeView {
 
     var workList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(label: "The work", trailing: "Swipe left to pair · right to replace/remove")
+            BFSectionRule(
+                label: "The work",
+                trailing: "\(exercises.reduce(0) { $0 + $1.sets }) sets"
+            )
 
             ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
-                exerciseRow(exercise, index: index)
-                    .contextMenu {
-                        Button {
-                            moveToTop(exercise)
-                        } label: {
-                            Label("To top", systemImage: "arrow.up.to.line")
-                        }
-                        Button {
-                            selectedExercise = exercise
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
-                        if BFSupersetStore.shared.isLinked(exercise.id) {
-                            Button(role: .destructive) {
-                                BFSupersetStore.shared.unlink(exercise.id)
-                            } label: {
-                                Label("Break superset", systemImage: "link.badge.plus")
+                HStack(spacing: 0) {
+                    Button {
+                        selectedExercise = exercise
+                    } label: {
+                        BFLedgerRow(
+                            gutter: String(format: "%02d", index + 1),
+                            gutterAccent: index == 0,
+                            title: exercise.name,
+                            meta: exerciseSummary(exercise, index: index),
+                            accentEdge: index == 0
+                        ) {
+                            if !isEditingWorkout {
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                                    .accessibilityHidden(true)
                             }
-                        } else if index + 1 < exercises.count {
-                            Button {
-                                BFSupersetStore.shared.link(exercise.id, exercises[index + 1].id)
-                            } label: {
-                                Label("Superset with next", systemImage: "link")
-                            }
-                        }
-                        Button(role: .destructive) {
-                            remove(exercise)
-                        } label: {
-                            Label("Remove", systemImage: "trash")
                         }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(exercise.name)
+                    .accessibilityValue(exerciseSummary(exercise, index: index))
+                    .accessibilityIdentifier("plan-exercise-\(index)")
+                    .contextMenu { exerciseActions(exercise, at: index) }
+
+                    if isEditingWorkout {
+                        Menu {
+                            exerciseActions(exercise, at: index)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                                .contentShape(Rectangle())
+                                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                        }
+                        .accessibilityLabel("Manage \(exercise.name)")
+                        .accessibilityIdentifier("plan-exercise-actions-\(index)")
+                    }
+                }
             }
 
             BFAddRow { showAddExercise = true }
         }
     }
 
-    func exerciseRow(_ exercise: PlannedExercise, index: Int) -> some View {
-        let focus = index == 0
-        return planRowContent(exercise, index: index, focus: focus)
-            .padding(.vertical, 12)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(BFColors.separator(for: colorScheme))
-                    .frame(height: 1)
-            }
-            .overlay(alignment: .leading) {
-                if focus {
-                    Rectangle()
-                        .fill(BFColors.accent)
-                        .frame(width: 3)
-                        .offset(x: -BFSpacing.pageHorizontal)
-                }
-            }
-            .swipeActions(edge: .leading) {
-                Button {
-                    if index + 1 < exercises.count {
-                        pairSuperset(currentIndex: index, withIndex: index + 1)
-                    }
-                } label: {
-                    Label("Superset", systemImage: "link")
-                }
-                .tint(BFColors.accent)
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    removePlanExercise(exercise)
-                } label: {
-                    Label("Remove", systemImage: "trash")
-                }
-                Button {
-                    selectedExercise = exercise
-                } label: {
-                    Label("Replace", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .tint(BFColors.accent)
-            }
+    private func exerciseSummary(_ exercise: PlannedExercise, index: Int) -> String {
+        var parts = [exercise.displaySetsInfo]
+        if index == 0 { parts.append("Focus exercise") }
+        if let targetWeight = exercise.targetWeight { parts.append(targetWeight) }
+        if supersets.isLinked(exercise.id) { parts.append("Superset") }
+        return parts.joined(separator: " · ")
     }
 
-    private func planRowContent(_ exercise: PlannedExercise, index: Int, focus: Bool) -> some View {
-        let superset = BFSupersetStore.shared.partner(of: exercise.id)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(String(format: "%02d", index + 1))
-                    .font(BFTypography.gutter)
-                    .foregroundStyle(
-                        focus
-                            ? BFColors.accentText(for: colorScheme)
-                            : BFColors.textTertiary(for: colorScheme)
-                    )
-                    .frame(width: 28, alignment: .leading)
-
-                exerciseThumbTile(exercise)
-
-                Button {
-                    selectedExercise = exercise
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(exercise.name)
-                            .font(BFTypography.bodyEmphasis)
-                            .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                            .multilineTextAlignment(.leading)
-                        Text(meta(for: exercise, index: index, focus: focus))
-                            .font(BFTypography.footnote)
-                            .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 0)
-
-                Text("\(exercise.sets) sets")
-                    .font(BFTypography.caption)
-                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-
-                if superset != nil {
-                    // Neutral chip — yellow stays reserved for the single
-                    // primary action/hero (design.md "Yellow versus amber").
-                    Text("SS")
-                        .font(BFTypography.captionEmphasis)
-                        .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(BFColors.surfaceRaised(for: colorScheme)))
-                        .overlay {
-                            Capsule().stroke(BFColors.border(for: colorScheme), lineWidth: 1)
-                        }
-                }
+    @ViewBuilder
+    private func exerciseActions(_ exercise: PlannedExercise, at index: Int) -> some View {
+        if index > 0 {
+            Button { moveExercise(from: index, to: index - 1) } label: {
+                Label("Move up", systemImage: "arrow.up")
             }
-
-            planEditFields(for: exercise)
         }
-    }
-
-    /// Small leading thumbnail tile — an SF Symbol glyph in a rounded tinted tile
-    /// (no photo assets exist; reuses the `thumbIcon` mapping convention).
-    private func exerciseThumbTile(_ exercise: PlannedExercise) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(theme.accentSurface(0.12, for: colorScheme))
-            Image(systemName: thumbIcon(for: exercise))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(BFColors.accentText(for: colorScheme))
+        if index + 1 < exercises.count {
+            Button { moveExercise(from: index, to: index + 1) } label: {
+                Label("Move down", systemImage: "arrow.down")
+            }
         }
-        .frame(width: 40, height: 40)
-        .accessibilityHidden(true)
-    }
-
-    private func planEditFields(for exercise: PlannedExercise) -> some View {
-        HStack(spacing: 10) {
-            planInput(
-                label: "kg",
-                text: weightDraft(for: exercise),
-                focus: .weight(exercise.id),
-                keyboard: .decimalPad,
-                onCommit: { commitWeight(exercise.id) }
-            )
-            Text("\u{00D7}")
-                .font(BFTypography.subheadlineEmphasis)
-                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-            planInput(
-                label: "reps",
-                text: repsDraft(for: exercise),
-                focus: .reps(exercise.id),
-                keyboard: .numberPad,
-                onCommit: { commitReps(exercise.id) }
-            )
-            Spacer(minLength: 0)
+        Button { selectedExercise = exercise } label: {
+            Label("Edit sets", systemImage: "pencil")
         }
-        // Align under the text column: 28pt gutter + 40pt thumbnail + 2×12pt gaps.
-        .padding(.leading, 92)
+        Button { replaceExercise(exercise) } label: {
+            Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath")
+        }
+        if supersets.isLinked(exercise.id) {
+            Button { supersets.unlink(exercise.id) } label: {
+                Label("Break superset", systemImage: "link.badge.plus")
+            }
+        } else if index + 1 < exercises.count {
+            Button { pairSuperset(currentIndex: index, withIndex: index + 1) } label: {
+                Label("Superset with next", systemImage: "link")
+            }
+        }
+        Button(role: .destructive) { remove(exercise) } label: {
+            Label("Remove exercise", systemImage: "trash")
+        }
     }
 
     // MARK: - Start something else
@@ -277,7 +196,7 @@ extension WorkoutHomeView {
                         dim: item.dim
                     ) {
                         Button {
-                            adoptSession(named: item.name)
+                            if let preview { startPreview(preview) }
                         } label: {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 14, weight: .bold))
@@ -295,38 +214,7 @@ extension WorkoutHomeView {
                     .onTapGesture {
                         if let preview { workoutPreview = preview }
                     }
-                    .swipeActions(edge: .leading) {
-                        Button {
-                            // Superset this one with the next in the active plan
-                            guard let preview else { return }
-                            if let exerciseIndex = exercises.firstIndex(where: { $0.name == preview.name }),
-                               exerciseIndex + 1 < exercises.count
-                            {
-                                BFSupersetStore.shared.link(exercises[exerciseIndex].id, exercises[exerciseIndex + 1].id)
-                            }
-                        } label: {
-                            Label("Superset next", systemImage: "link")
-                        }
-                        .tint(BFColors.accent)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button {
-                            // Adopt this preview as the current plan
-                            if let preview { replaceWorkoutPreview(preview) }
-                        } label: {
-                            Label("Replace", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .tint(BFColors.accent)
-                        Button(role: .destructive) {
-                            // Drop the suggested workout and fall back to the default demo.
-                            exercises = Self.demoPullDay
-                            sessionName = "Pull Day"
-                            workoutType = .pull
-                            persistExercises()
-                        } label: {
-                            Label("Remove", systemImage: "trash")
-                        }
-                    }
+
                 }
             }
             .padding(.top, 8)

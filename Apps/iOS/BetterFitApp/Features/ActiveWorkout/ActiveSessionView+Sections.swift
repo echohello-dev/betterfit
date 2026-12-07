@@ -51,28 +51,6 @@ extension ActiveSessionView {
         let currentSet = min(setIndex + 1, total)
         let videoURL = DemoVideoLibrary.videoURL(for: we.exercise.name)
         return VStack(alignment: .leading, spacing: 0) {
-            // Demo / form video for the current movement.
-            DemoVideoPlayer(
-                url: videoURL,
-                height: 180,
-                fallbackGradient: [
-                    BFColors.surfaceRaised(for: colorScheme),
-                    BFColors.surface(for: colorScheme),
-                ]
-            )
-            .overlay(alignment: .bottomLeading) {
-                if videoURL != nil {
-                    Text("FORM")
-                        .font(BFTypography.captionEmphasis)
-                        .foregroundStyle(BFColors.accentInk)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(BFColors.accent))
-                        .padding(10)
-                }
-            }
-            .padding(.bottom, 16)
-
             BFEyebrow(
                 text: "Exercise \(String(format: "%02d", exerciseIndex + 1)) · \(regionLabel(we))",
                 color: BFColors.accentText(for: colorScheme)
@@ -93,7 +71,7 @@ extension ActiveSessionView {
             HStack(spacing: 12) {
                 headerField(
                     label: "Weight",
-                    unit: "kg",
+                    unit: weightUnit.rawValue,
                     focus: .headerLoad,
                     keyboard: .decimalPad,
                     text: headerLoadDraft(for: we),
@@ -109,6 +87,18 @@ extension ActiveSessionView {
                 )
             }
             .padding(.top, 10)
+
+            if let videoURL {
+                DisclosureGroup("Exercise form") {
+                    DemoVideoPlayer(
+                        url: videoURL,
+                        height: 180,
+                        fallbackGradient: [BFColors.surfaceRaised(for: colorScheme), BFColors.surface(for: colorScheme)]
+                    )
+                }
+                .font(BFTypography.footnoteEmphasis)
+                .padding(.top, BFSpacing.md)
+            }
         }
         .padding(.horizontal, BFSpacing.pageHorizontal)
         .padding(.top, 4)
@@ -143,8 +133,8 @@ extension ActiveSessionView {
                     .frame(maxWidth: .infinity)
                     .focused($focusedField, equals: focus)
                     .onSubmit(onCommit)
-                    .onChange(of: focusedField) { _, newValue in
-                        if newValue != focus { onCommit() }
+                    .onChange(of: focusedField) { oldValue, _ in
+                        if oldValue == focus { onCommit() }
                     }
                 if let unit {
                     Text(unit)
@@ -206,7 +196,15 @@ extension ActiveSessionView {
     // MARK: - Quick actions
 
     func quickActions(_ we: WorkoutExercise) -> some View {
-        var items: [BFQuickAction] = [
+        let items: [BFQuickAction] = [
+            BFQuickAction(
+                systemImage: editMode.isEditing ? "checkmark" : "pencil",
+                label: editMode.isEditing ? "Done editing" : "Edit workout"
+            ) {
+                commitFocusedField()
+                focusedField = nil
+                editMode = editMode.isEditing ? .inactive : .active
+            },
             BFQuickAction(systemImage: "doc.on.doc", label: "Same for all sets") {
                 applyCurrentToAll(we)
             },
@@ -218,11 +216,6 @@ extension ActiveSessionView {
                 label: isSuperset(we.id) ? "Unlink superset" : "Superset next"
             ) {
                 toggleSuperset(withNextOf: we.id)
-            },
-            BFQuickAction(systemImage: "arrow.up.arrow.down", label: editMode.isEditing ? "Done ordering" : "Reorder") {
-                withAnimation {
-                    editMode = editMode.isEditing ? .inactive : .active
-                }
             },
             BFQuickAction(systemImage: "timer", label: "Rest \(preferredRest)s") {
                 startRest()
@@ -258,11 +251,11 @@ extension ActiveSessionView {
 
     var dock: some View {
         let complete = current.map { loggedCount(for: $0) >= setCount(for: $0) } ?? true
-        return HStack(spacing: 10) {
+        return BFGlassDock {
             BFDockPrimaryButton(
                 title: complete
                     ? "Next exercise"
-                    : "Log \(BFFormat.trimmed(weight)) × \(reps)",
+                    : "Log \(displayLoad(weight)) × \(reps)",
                 systemImage: complete ? "arrow.right" : "checkmark",
                 standalone: false
             ) {
@@ -280,8 +273,7 @@ extension ActiveSessionView {
                 showAddExercise = true
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, embeddedInTab ? 78 : 16)
+        .padding(.bottom, BFSpacing.sm)
     }
 
     var emptyState: some View {

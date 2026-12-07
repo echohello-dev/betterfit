@@ -66,6 +66,28 @@ final class WorkoutPreviewUITests: XCTestCase {
             "Workout home should show the suggested row again")
     }
 
+    func testStartingFromPreviewOpensThatWorkoutAndCanResume() throws {
+        let legsRow = app.staticTexts["Legs A"]
+        scrollUntilHittable(legsRow)
+        XCTAssertTrue(legsRow.isHittable)
+        legsRow.tap()
+
+        let start = app.buttons["preview-start-workout"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+
+        let back = app.buttons["Back to plan"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Back squat"].firstMatch.exists)
+        back.tap()
+
+        let resume = app.buttons["Resume workout"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Back squat"].firstMatch.exists)
+    }
+
     // MARK: - Helper Methods
 
     private func scrollUntilHittable(_ element: XCUIElement, maxSwipes: Int = 8) {
