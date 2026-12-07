@@ -118,12 +118,8 @@ struct ExerciseDetailSheet: View {
             .padding(.horizontal, BFSpacing.lg)
             .padding(.vertical, BFSpacing.sm)
 
-        return Group {
-            if #available(iOS 26.0, *), !reduceTransparency {
-                title.glassEffect(.regular, in: .capsule)
-            } else {
-                title.background(BFColors.backgroundElevated(for: colorScheme), in: .capsule)
-            }
+        return title.bfLiquidGlass(in: Capsule(), enabled: !reduceTransparency) { content in
+            content.background(BFColors.backgroundElevated(for: colorScheme), in: .capsule)
         }
     }
 

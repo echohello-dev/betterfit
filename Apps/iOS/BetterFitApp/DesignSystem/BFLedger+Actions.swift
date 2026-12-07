@@ -56,6 +56,25 @@ struct BFQuickActions: View {
 
 // MARK: Glass dock
 
+extension View {
+    @ViewBuilder
+    func bfLiquidGlass<S: Shape, Fallback: View>(
+        in shape: S,
+        enabled: Bool,
+        @ViewBuilder fallback: (Self) -> Fallback
+    ) -> some View {
+        #if compiler(>=6.2)
+            if #available(iOS 26.0, *), enabled {
+                glassEffect(.regular, in: shape)
+            } else {
+                fallback(self)
+            }
+        #else
+            fallback(self)
+        #endif
+    }
+}
+
 /// Floating action dock. Content is a single HStack of equal-height controls
 /// (primary pill + square companions). Sits above the tab bar via safeAreaInset.
 struct BFGlassDock<Content: View>: View {
@@ -75,11 +94,9 @@ struct BFGlassDock<Content: View>: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
 
-        Group {
-            if #available(iOS 26.0, *), usesLiquidGlass, !reduceTransparency {
-                controls.glassEffect(.regular, in: shape)
-            } else {
-                controls.background {
+        controls
+            .bfLiquidGlass(in: shape, enabled: usesLiquidGlass && !reduceTransparency) { content in
+                content.background {
                     shape
                         .fill(reduceTransparency
                               ? BFColors.backgroundElevated(for: scheme)
@@ -90,8 +107,7 @@ struct BFGlassDock<Content: View>: View {
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14), radius: 18, y: 6)
                 }
             }
-        }
-        .padding(.horizontal, horizontalPadding)
+            .padding(.horizontal, horizontalPadding)
     }
 }
 
