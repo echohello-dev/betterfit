@@ -98,11 +98,14 @@ jobs:
           P12_PASSWORD: ${{ secrets.APP_STORE_CERTIFICATE_PASSWORD }}
           PROFILE_BASE64: ${{ secrets.APP_STORE_PROFILE_B64 }}
         run: |
+          set +x
           : "${P12_BASE64:?Set the APP_STORE_CERTIFICATE_B64 environment secret}"
           : "${PROFILE_BASE64:?Set the APP_STORE_PROFILE_B64 environment secret}"
           umask 077
           keychain="$RUNNER_TEMP/betterfit-signing.keychain-db"
           keychain_password="$(openssl rand -hex 32)"
+          printf '::add-mask::%s\n' "$keychain_password"
+          trap 'rm -f -- "$RUNNER_TEMP/betterfit.p12" "$RUNNER_TEMP/betterfit.mobileprovision" "$RUNNER_TEMP/betterfit-profile.plist"' EXIT
           printf '%s' "$P12_BASE64" | base64 -D > "$RUNNER_TEMP/betterfit.p12"
           printf '%s' "$PROFILE_BASE64" | base64 -D > "$RUNNER_TEMP/betterfit.mobileprovision"
 
@@ -130,10 +133,10 @@ jobs:
           SUPABASE_URL: ${{ vars.APP_STORE_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.APP_STORE_SUPABASE_ANON_KEY }}
         run: |
+          umask 077
           output="$RUNNER_TEMP/betterfit-release"
           config_args=()
           if [[ "$RELEASE_BACKEND" == supabase ]]; then
-            umask 077
             python3 -c 'import json, os; print(json.dumps({key: os.environ[key] for key in ("SUPABASE_URL", "SUPABASE_ANON_KEY")}))' \
               > "$RUNNER_TEMP/betterfit-backend.json"
             config_args=(--public-config "$RUNNER_TEMP/betterfit-backend.json")
@@ -141,11 +144,14 @@ jobs:
           if ! mise run ios:archive -- --backend "$RELEASE_BACKEND" "${config_args[@]}" \
             --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" \
             --team "$APPLE_TEAM_ID" --app-store-profile "$PROFILE_ID" --output "$output"; then
-            if [[ -f "$output/archive.log" ]]; then tail -n 60 "$output/archive.log"; fi
             exit 1
           fi
-          xcodebuild -exportArchive -archivePath "$output/BetterFit.xcarchive" \
-            -exportPath "$output/export" -exportOptionsPlist "$output/ExportOptions.plist"
+          if ! xcodebuild -exportArchive -archivePath "$output/BetterFit.xcarchive" \
+            -exportPath "$output/export" -exportOptionsPlist "$output/ExportOptions.plist" \
+            > "$output/export.log" 2>&1; then
+            echo "::error::Signed IPA export failed. Check the Apple Distribution certificate and provisioning profile."
+            exit 1
+          fi
           test -f "$output/export/BetterFitApp.ipa"
 
       - name: Apply the requested operation

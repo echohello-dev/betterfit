@@ -20,7 +20,11 @@ RELEASE_STARTED_STATES = {
 
 
 def asc(*args):
-    output = subprocess.check_output(["asc", *args, "--output", "json"], text=True)
+    # Tool diagnostics can contain derived tokens or signed upload URLs.
+    output = subprocess.run(
+        ["asc", *args, "--output", "json"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True,
+    ).stdout
     return json.loads(output) if output.strip() else {}
 
 

@@ -1,6 +1,8 @@
 import contextlib
 from io import StringIO
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -81,6 +83,37 @@ class AppStoreReleaseTests(unittest.TestCase):
         self.store_version["attributes"]["appVersionState"] = "PENDING_DEVELOPER_RELEASE"
         self.run_release("release")
         self.asc.assert_called_once_with("versions", "release", "--version-id", "version-id", "--confirm")
+
+
+class AppStoreCLILoggingTests(unittest.TestCase):
+    def test_tool_output_with_derived_credentials_stays_out_of_logs(self):
+        private_value = "fixture-derived-upload-token"
+        script = Path(release.__file__)
+        with tempfile.TemporaryDirectory() as directory:
+            cli = Path(directory) / "asc"
+            cli.write_text(f"""#!/bin/sh
+printf '%s\n' '{private_value}' >&2
+if [ "$ASC_FIXTURE_FAIL" = 1 ]; then
+    printf '%s\n' '{private_value}'
+    exit 7
+fi
+case "$1" in
+    versions) echo '{{"data":[{{"id":"draft","attributes":{{"versionString":"2026.12.0","appVersionState":"PREPARE_FOR_SUBMISSION","token":"{private_value}"}}}}]}}' ;;
+    builds) echo '{{"data":[]}}' ;;
+esac
+""")
+            cli.chmod(0o700)
+            for fail, expected in [("0", 0), ("1", 1)]:
+                with self.subTest(fail=fail):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(script), "status", "--version", "2026.12.0", "--build", "3"],
+                        env={**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}", "ASC_FIXTURE_FAIL": fail},
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertNotIn(private_value, result.stdout + result.stderr)
+                    if expected:
+                        self.assertIn("returned non-zero exit status 7", result.stderr)
 
 
 if __name__ == "__main__":
