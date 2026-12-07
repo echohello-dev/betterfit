@@ -112,7 +112,8 @@ and [required-reason privacy declarations](https://developer.apple.com/documenta
 The [App Store Release workflow](../.github/workflows/app-store.yml) operates on
 an existing BetterFit iOS version in App Store Connect. Create the draft, complete
 the listing and review metadata, and select manual release. Run the workflow
-from `main` with the exact app version and build number.
+from `main` with the exact app version and build number. The workflow calls
+`mise run ios:app-store`, which runs the release steps in Python.
 
 | Action | Result |
 | --- | --- |

@@ -9,6 +9,7 @@ import subprocess
 from testflight_archive import BUNDLE_ID, validate_versions
 
 
+ACTIONS = ("status", "upload-and-attach", "attach", "submit", "release")
 EDITABLE_STATES = {
     "PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED",
     "METADATA_REJECTED", "REJECTED", "INVALID_BINARY",
@@ -126,7 +127,7 @@ def run(action, version, number, ipa=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["status", "upload-and-attach", "attach", "submit", "release"])
+    parser.add_argument("action", choices=ACTIONS)
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)
     parser.add_argument("--ipa", type=Path)

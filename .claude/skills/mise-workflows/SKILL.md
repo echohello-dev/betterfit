@@ -95,6 +95,12 @@ mise run video:still -- <CompositionName> <out.png> --frame=N
 - After making changes, run `mise run lint` first (quicker feedback than building)
 - Use `mise run ios:build:dev` for quick iteration; `mise run ios:build:prod` for release testing
 
+### GitHub Actions
+
+- Use one `mise run <task>` command per workflow step.
+- Keep CI logic in Python script files with unit tests under `scripts/tests/`.
+- Run `mise run check:ci` (requires `uv`) and `mise run test` after changing CI.
+
 ## Workflow patterns
 
 ### Development loop
