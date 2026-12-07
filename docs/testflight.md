@@ -141,10 +141,10 @@ mode uses the `APP_STORE_SUPABASE_URL` environment variable and the
 `APP_STORE_SUPABASE_ANON_KEY` environment secret, with the same public client
 configuration validation as local archives.
 
-GitHub masks values supplied through environment secrets. The signing step also
-registers its generated keychain password with the runner before use. The
-workflow keeps Xcode diagnostics on the temporary runner and reports App Store
-Connect CLI failures without printing the tool's raw output.
+GitHub masks values supplied through environment secrets. The signing code
+keeps its generated keychain password inside signing commands. The workflow
+keeps Xcode diagnostics on the temporary runner and reports App Store Connect
+CLI failures without printing the tool's raw output.
 
 Run `status` to verify access before a release. Complete any outstanding export
 compliance in App Store Connect before submitting, and wait for Apple approval

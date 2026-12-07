@@ -67,7 +67,7 @@ description = "Check package boundaries from ADR 0004 (requires XcodeGen and Swi
 run = "python3 -B scripts/check_package_boundaries.py"
 
 [tasks."check:ci"]
-description = "Check that GitHub workflow steps call named mise tasks"
+description = "Check mise task entry points and credential boundaries in GitHub workflows"
 run = "uv run --python 3.13 --script scripts/check_ci_workflows.py"
 
 [tasks."ios:setup:ci"]

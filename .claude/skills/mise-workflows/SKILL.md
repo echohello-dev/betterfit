@@ -99,6 +99,7 @@ mise run video:still -- <CompositionName> <out.png> --frame=N
 
 - Use one `mise run <task>` command per workflow step.
 - Keep CI logic in Python script files with unit tests under `scripts/tests/`.
+- Keep release secrets in protected environments and out of pull request jobs and public artifacts. Disable checkout credential persistence.
 - Run `mise run check:ci` (requires `uv`) and `mise run test` after changing CI.
 
 ## Workflow patterns

@@ -80,8 +80,6 @@ def signing_profile(directory, profiles, settings, environment):
         profile_id = str(UUID(plistlib.loads(profile_info)["UUID"])).upper()
 
         password = secrets.token_hex(32)
-        if environment.get("GITHUB_ACTIONS") == "true":
-            print(f"::add-mask::{password}", flush=True)
         keychain = str(signing / "betterfit.keychain-db")
         security(environment, "create-keychain", "-p", password, keychain)
         cleanup.callback(security, environment, "delete-keychain", keychain, check=False)

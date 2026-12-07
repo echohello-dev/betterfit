@@ -120,7 +120,7 @@ class AppStoreCITests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "^Signing setup failed during security import\\.$"):
                 ci.security({}, "import", "-P", "fixture-certificate-password")
 
-    def test_signing_masks_generated_password_before_use_and_cleans_up_on_failure(self):
+    def test_signing_keeps_generated_password_out_of_logs_and_cleans_up_on_failure(self):
         profile_id = "A0C785C1-3BFF-4C3B-917E-C128F5605A40"
         output = StringIO()
         calls = []
@@ -130,7 +130,8 @@ class AppStoreCITests(unittest.TestCase):
             if args[0] == "cms":
                 return plistlib.dumps({"UUID": profile_id})
             if args[0] == "create-keychain":
-                self.assertEqual(output.getvalue(), "::add-mask::fixture-generated-password\n")
+                self.assertIn("fixture-generated-password", args)
+                self.assertEqual(output.getvalue(), "")
             if args == ("list-keychains", "-d", "user"):
                 return b'"/login.keychain-db"\n'
             return b""
@@ -150,5 +151,6 @@ class AppStoreCITests(unittest.TestCase):
                     raise RuntimeError("archive failed")
             self.assertEqual(list(profiles.iterdir()), [])
             self.assertEqual(list(directory.glob("signing-*")), [])
+        self.assertEqual(output.getvalue(), "")
         self.assertEqual(calls[-2], ("list-keychains", "-d", "user", "-s", "/login.keychain-db"))
         self.assertEqual(calls[-1][0], "delete-keychain")
