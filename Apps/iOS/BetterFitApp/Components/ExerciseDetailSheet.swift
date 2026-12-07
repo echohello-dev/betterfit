@@ -104,8 +104,7 @@ struct ExerciseDetailSheet: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            editDock
-                .padding(.bottom, BFSpacing.sm)
+            editingBar
         }
     }
 
@@ -123,34 +122,55 @@ struct ExerciseDetailSheet: View {
         }
     }
 
-    private var editDock: some View {
-        BFGlassDock(cornerRadius: BFSpacing.xxxl, usesLiquidGlass: true) {
-            VStack(spacing: BFSpacing.sm) {
-                if focusedRow == nil {
-                    HStack(spacing: BFSpacing.sm) {
-                        exerciseActions
-                        Spacer(minLength: 0)
-                        BFDockButton(systemImage: "minus", label: "Remove set", size: BFControlSize.minTapTarget) {
-                            removeSet(at: setRows.count - 1)
-                        }
-                        .disabled(setRows.count <= 1)
-                        BFDockButton(systemImage: "plus", label: "Add set", size: BFControlSize.minTapTarget) {
-                            addSet()
-                        }
-                    }
-                    .padding(.horizontal, BFSpacing.xs)
-                }
-
-                HStack(spacing: BFSpacing.sm) {
-                    BFDockPrimaryButton(title: "Cancel", systemImage: nil, standalone: false, quiet: true) {
-                        dismiss()
-                    }
-                    BFDockPrimaryButton(title: "Save", systemImage: nil, standalone: false) {
-                        saveChanges()
-                    }
-                }
+    private var editingBar: some View {
+        HStack(spacing: BFSpacing.sm) {
+            if focusedRow == nil {
+                editingMenu
             }
+
+            Button { dismiss() } label: {
+                Text("Cancel")
+                    .frame(minWidth: 76, minHeight: BFControlSize.minTapTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(BFGhostButtonStyle(color: BFColors.textPrimary(for: colorScheme)))
+
+            Button("Save", action: saveChanges)
+                .buttonStyle(.bfPrimary)
         }
+        .padding(.horizontal, BFSpacing.pageHorizontal)
+        .padding(.vertical, BFSpacing.sm)
+        .background {
+            BFColors.backgroundElevated(for: colorScheme)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(BFColors.separator(for: colorScheme))
+                .frame(height: 1)
+        }
+    }
+
+    private var editingMenu: some View {
+        Menu {
+            Button("Add set", systemImage: "plus", action: addSet)
+            Button("Remove set", systemImage: "minus", role: .destructive) {
+                removeSet(at: setRows.count - 1)
+            }
+            .disabled(setRows.count <= 1)
+
+            Divider()
+            exerciseActions
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(BFTypography.headline)
+                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Exercise options")
+        .accessibilityIdentifier("planned-exercise-options")
     }
 
     // MARK: - Set editor

@@ -100,7 +100,22 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Cancel"].exists, "Detail sheet should offer Cancel")
         XCTAssertGreaterThan(app.buttons["Save"].frame.midY, app.frame.midY)
         XCTAssertGreaterThan(app.buttons["Cancel"].frame.midY, app.frame.midY)
-        XCTAssertTrue(app.buttons["Add set"].exists)
+        XCTAssertFalse(app.buttons["Add set"].exists)
+        XCTAssertFalse(app.buttons["Swap exercise"].exists)
+
+        app.buttons["planned-exercise-options"].tap()
+        let addSet = app.buttons["Add set"]
+        XCTAssertTrue(addSet.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove set"].exists)
+        XCTAssertTrue(app.buttons["Swap exercise"].exists)
+        XCTAssertTrue(app.buttons["Superset"].exists)
+        XCTAssertTrue(app.buttons["Remove exercise"].exists)
+        addSet.tap()
+        app.buttons["Save"].tap()
+
+        let first = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue((first.value as? String)?.contains("5 sets") == true)
     }
 
     func testPlanSetSwipeRemovesOnlyTheSelectedSet() {

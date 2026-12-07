@@ -1,7 +1,7 @@
 import BetterFit
 import SwiftUI
 
-// MARK: - Exercise Detail Sheet — header, quick actions & style
+// MARK: - Exercise Detail Sheet
 
 extension ExerciseDetailSheet {
 
@@ -27,21 +27,21 @@ extension ExerciseDetailSheet {
         }
     }
 
-    // MARK: - Quick actions
+    // MARK: - Exercise actions
 
+    @ViewBuilder
     var exerciseActions: some View {
-        HStack(spacing: BFSpacing.sm) {
-            BFDockButton(
-                systemImage: "arrow.triangle.2.circlepath", label: "Swap exercise", size: BFControlSize.minTapTarget
-            ) {
-                dismiss(); onReplace()
-            }
-            BFDockButton(systemImage: "link", label: "Superset", size: BFControlSize.minTapTarget) {
-                dismiss(); onSuperset()
-            }
-            BFDockButton(systemImage: "trash", label: "Remove exercise", size: BFControlSize.minTapTarget) {
-                dismiss(); onDelete()
-            }
+        Button("Swap exercise", systemImage: "arrow.triangle.2.circlepath") {
+            dismiss()
+            onReplace()
+        }
+        Button("Superset", systemImage: "link") {
+            dismiss()
+            onSuperset()
+        }
+        Button("Remove exercise", systemImage: "trash", role: .destructive) {
+            dismiss()
+            onDelete()
         }
     }
 

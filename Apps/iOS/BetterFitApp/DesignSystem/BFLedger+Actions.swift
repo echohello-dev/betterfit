@@ -79,14 +79,13 @@ extension View {
 /// (primary pill + square companions). Sits above the tab bar via safeAreaInset.
 struct BFGlassDock<Content: View>: View {
     var horizontalPadding: CGFloat = 12
-    var cornerRadius: CGFloat = BFRadius.pill
     var usesLiquidGlass = false
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = Capsule(style: .continuous)
         let controls = HStack(alignment: .center, spacing: 8) {
             content
         }
@@ -166,22 +165,20 @@ struct BFDockPrimaryButton: View {
 struct BFDockButton: View {
     let systemImage: String
     let label: String
-    var size: CGFloat = BFControlSize.buttonLarge
     var action: () -> Void = {}
 
     var body: some View {
         Button(action: action) {
-            BFDockIcon(systemImage: systemImage, size: size)
+            BFDockIcon(systemImage: systemImage)
         }
         .buttonStyle(.plain)
-        .frame(width: size, height: size)
+        .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
         .accessibilityLabel(label)
     }
 }
 
 struct BFDockIcon: View {
     let systemImage: String
-    var size: CGFloat = BFControlSize.buttonLarge
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
 
@@ -189,7 +186,7 @@ struct BFDockIcon: View {
         Image(systemName: systemImage)
             .font(.system(size: 18, weight: .bold))
             .foregroundStyle(BFColors.textPrimary(for: scheme))
-            .frame(width: size, height: size)
+            .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
             .background {
                 Circle()
                     .fill(BFColors.glassHighlight(for: scheme))
