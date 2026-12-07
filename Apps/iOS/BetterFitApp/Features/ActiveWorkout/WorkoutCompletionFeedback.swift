@@ -76,7 +76,7 @@ struct WorkoutCompletionFeedback: View {
         .foregroundStyle(BFColors.accentInk)
         .padding(.horizontal, BFSpacing.lg)
         .padding(.vertical, BFSpacing.md)
-        .background(BFColors.accent, in: .capsule)
+        .background(isMilestone ? BFColors.workoutSuccess : BFColors.accent, in: .capsule)
         .opacity(visible ? 1 : 0)
         .scaleEffect(visible || reduceMotion ? 1 : 0.88)
         .allowsHitTesting(false)

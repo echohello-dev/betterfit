@@ -2,8 +2,7 @@ import SwiftUI
 
 // MARK: - BF Color Tokens
 
-/// Two-colour system: electric yellow and black. Neutrals carry structure;
-/// yellow is the single accent. Status meaning rides a yellow ladder plus words.
+/// Electric yellow and neutral surfaces define the app identity.
 enum BFColors {
 
     // MARK: Identity
@@ -129,6 +128,7 @@ enum BFColors {
     // MARK: Status (brightness on the yellow ladder + wording)
 
     static let success = yellowBright
+    static let workoutSuccess = Color(red: 0.48, green: 0.90, blue: 0.66)
     static let warning = identity
     /// Danger is expressed by inversion at the control. Call sites that need a
     /// fill should use `textPrimary` (dark) / white (light) rather than a red hue.

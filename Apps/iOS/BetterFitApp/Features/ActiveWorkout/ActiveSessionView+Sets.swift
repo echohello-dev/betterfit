@@ -75,7 +75,7 @@ extension ActiveSessionView {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 28, weight: .semibold))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(BFColors.accentInk, BFColors.accent)
+                    .foregroundStyle(BFColors.accentInk, BFColors.workoutSuccess)
                     .frame(width: 44, height: 44)
                     .accessibilityLabel("Set logged")
             } else {
@@ -94,7 +94,7 @@ extension ActiveSessionView {
             }
         }
         .padding(.vertical, 12)
-        .background(logged ? BFColors.accent.opacity(0.10) : .clear)
+        .background(logged ? BFColors.workoutSuccess.opacity(0.10) : .clear)
         .animation(.easeOut(duration: 0.22), value: logged)
         .overlay(alignment: .top) {
             Rectangle()

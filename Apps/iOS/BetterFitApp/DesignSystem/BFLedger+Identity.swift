@@ -79,12 +79,13 @@ struct BFSpecStrip: View {
 
 // MARK: Header block (action screens — neutral by default)
 
-struct BFHeaderBlock: View {
+struct BFHeaderBlock<Artwork: View>: View {
     var eyebrow: String? = nil
     var title: String? = nil
     var specs: [BFSpecItem] = []
     /// When true, the header takes the yellow field (docked action goes quiet).
     var yellow = false
+    @ViewBuilder var artwork: Artwork
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -113,6 +114,7 @@ struct BFHeaderBlock: View {
         .padding(.horizontal, BFSpacing.pageHorizontal)
         .padding(.top, 4)
         .padding(.bottom, 20)
+        .background { artwork }
         .background(yellow ? BFColors.identity : Color.clear)
         .overlay(alignment: .bottom) {
             if !yellow {
@@ -121,6 +123,16 @@ struct BFHeaderBlock: View {
                     .frame(height: 1)
             }
         }
+    }
+}
+
+extension BFHeaderBlock where Artwork == EmptyView {
+    init(eyebrow: String? = nil, title: String? = nil, specs: [BFSpecItem] = [], yellow: Bool = false) {
+        self.eyebrow = eyebrow
+        self.title = title
+        self.specs = specs
+        self.yellow = yellow
+        self.artwork = EmptyView()
     }
 }
 
