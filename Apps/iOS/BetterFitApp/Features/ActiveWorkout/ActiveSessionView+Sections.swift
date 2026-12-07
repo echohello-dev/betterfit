@@ -29,7 +29,7 @@ extension ActiveSessionView {
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
                 .frame(maxWidth: .infinity)
 
-            Text(elapsedLabel)
+            Text(startedAt, style: .timer)
                 .font(BFTypography.subheadlineEmphasis)
                 .monospacedDigit()
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
@@ -167,18 +167,21 @@ extension ActiveSessionView {
 
     // MARK: - Rest
 
-    var restBar: some View {
+    func restBar(until deadline: Date) -> some View {
         HStack(spacing: 12) {
             Text("Rest")
                 .font(BFTypography.footnoteEmphasis)
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-            Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
-                .font(BFTypography.statMedium)
-                .monospacedDigit()
-                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
+                Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+                    .font(BFTypography.statMedium)
+                    .monospacedDigit()
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+            }
             Spacer()
             Button("+15s") {
-                remaining += 15
+                restDeadline = deadline.addingTimeInterval(15)
             }
             .font(BFTypography.footnoteEmphasis)
             .foregroundStyle(BFColors.accentText(for: colorScheme))
@@ -199,7 +202,8 @@ extension ActiveSessionView {
         let items: [BFQuickAction] = [
             BFQuickAction(
                 systemImage: editMode.isEditing ? "checkmark" : "pencil",
-                label: editMode.isEditing ? "Done editing" : "Edit workout"
+                label: editMode.isEditing ? "Done editing" : "Edit workout",
+                accessibilityIdentifier: "session-edit-workout"
             ) {
                 commitFocusedField()
                 focusedField = nil

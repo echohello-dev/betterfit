@@ -37,10 +37,6 @@ extension ActiveSessionView {
         if let we = current {
             loadDefaults(for: we)
         }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            tick.toggle()
-        }
     }
 
     // MARK: - Navigation
@@ -80,23 +76,11 @@ extension ActiveSessionView {
     // MARK: - Rest
 
     func startRest() {
-        remaining = preferredRest
-        resting = true
-        restTimer?.invalidate()
-        restTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            if remaining <= 1 {
-                stopRest()
-            } else {
-                remaining -= 1
-            }
-        }
+        restDeadline = Date.now.addingTimeInterval(TimeInterval(preferredRest))
     }
 
     func stopRest() {
-        resting = false
-        restTimer?.invalidate()
-        restTimer = nil
-        remaining = preferredRest
+        restDeadline = nil
     }
 
     // MARK: - Finish

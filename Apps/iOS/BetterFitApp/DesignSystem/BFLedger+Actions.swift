@@ -8,7 +8,7 @@ import SwiftUI
 // MARK: Quick actions strip
 
 struct BFQuickAction: Identifiable {
-    let id = UUID()
+    var id: String { accessibilityIdentifier ?? label }
     let systemImage: String
     let label: String
     var accessibilityIdentifier: String?

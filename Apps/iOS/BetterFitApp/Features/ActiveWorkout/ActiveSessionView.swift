@@ -40,13 +40,9 @@ struct ActiveSessionView: View {
     @State var draftLoad: [String: String] = [:]
     @State var draftReps: [String: String] = [:]
     @FocusState var focusedField: FieldFocus?
-    @State var resting = false
-    @State var remaining = 90
+    @State var restDeadline: Date?
     @State var preferredRest = 90
     @State var startedAt = Date()
-    @State var tick = false
-    @State var timer: Timer?
-    @State var restTimer: Timer?
     @State var showFinish = false
     @State var showAddExercise = false
     @State var replacementID: UUID?
@@ -95,12 +91,6 @@ struct ActiveSessionView: View {
         return "Superset \(pos + 1)/\(members.count)"
     }
 
-    var elapsedLabel: String {
-        _ = tick
-        let secs = Int(Date().timeIntervalSince(startedAt))
-        return String(format: "%02d:%02d", secs / 60, secs % 60)
-    }
-
     // MARK: - View
 
     var body: some View {
@@ -113,8 +103,8 @@ struct ActiveSessionView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             exerciseHeader(current)
-                            if resting {
-                                restBar
+                            if let restDeadline {
+                                restBar(until: restDeadline)
                             }
                             quickActions(current)
                             if !editMode.isEditing {
@@ -144,10 +134,16 @@ struct ActiveSessionView: View {
                 stopRest()
             }
         }
-        .onDisappear {
-            timer?.invalidate()
-            restTimer?.invalidate()
+        .task(id: restDeadline) {
+            guard let deadline = restDeadline else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            } catch {
+                return
+            }
+            if restDeadline == deadline { stopRest() }
         }
+        .onDisappear(perform: stopRest)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
