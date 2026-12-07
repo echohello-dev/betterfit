@@ -40,7 +40,10 @@ final class GymSettingsUITests: XCTestCase {
 
         app.buttons["Manage \(name)"].tap()
         app.buttons["Remove"].tap()
-        app.buttons[previousGym].tap()
+        let previousLocation = app.buttons.matching(identifier: "gym-location-row")
+            .matching(NSPredicate(format: "label == %@", previousGym)).firstMatch
+        XCTAssertTrue(previousLocation.waitForExistence(timeout: 5))
+        previousLocation.tap()
         app.buttons["gym-settings-done"].tap()
         XCTAssertEqual(gymButton.label, previousGym)
     }
