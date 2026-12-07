@@ -228,6 +228,11 @@ extension WorkoutHomeView {
             exercises = plan.exercises
             workoutType = plan.workoutType
             sessionName = plan.workoutType.map { "\($0.rawValue) Day" } ?? "Today's session"
+        } else if let plan = todayPlan, planManager?.usesTrainingSetup == true {
+            exercises = []
+            workoutType = plan.workoutType
+            sessionName = plan.isRest ? "Rest day" : "Today's session"
+            return
         } else if exercises.isEmpty {
             // Seed demo plan into the manager so Start workout picks it up.
             exercises = Self.demoPullDay

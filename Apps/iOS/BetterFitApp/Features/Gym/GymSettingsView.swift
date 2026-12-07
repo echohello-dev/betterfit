@@ -192,7 +192,10 @@ struct GymSettingsView: View {
             )
 
             ForEach(Equipment.allCases, id: \.self) { equipment in
-                equipmentRow(equipment)
+                GymEquipmentRow(equipment: equipment, isAvailable: profiles.availableEquipment.contains(equipment)) {
+                    profiles.toggle(equipment, for: profiles.activeID)
+                    commit()
+                }
             }
 
             Text("BetterFit looks for swaps when an exercise needs equipment you don’t have.")
@@ -200,35 +203,6 @@ struct GymSettingsView: View {
                 .foregroundStyle(BFColors.textSecondary(for: scheme))
                 .padding(.top, BFSpacing.lg)
         }
-    }
-
-    private func equipmentRow(_ equipment: Equipment) -> some View {
-        let isAvailable = profiles.availableEquipment.contains(equipment)
-        return Button {
-            profiles.toggle(equipment, for: profiles.activeID)
-            commit()
-        } label: {
-            BFLedgerRow(
-                systemImage: equipment.systemImage,
-                title: equipment.label,
-                meta: equipment.detail,
-                dim: !isAvailable
-            ) {
-                Image(systemName: isAvailable ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(
-                        isAvailable
-                            ? BFColors.accentText(for: scheme)
-                            : BFColors.textTertiary(for: scheme)
-                    )
-                    .accessibilityHidden(true)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("gym-equipment-\(equipment.rawValue)")
-        .accessibilityLabel(equipment.label)
-        .accessibilityValue(isAvailable ? "Available" : "Not available")
-        .accessibilityAddTraits(isAvailable ? .isSelected : [])
     }
 
     // MARK: - Persistence

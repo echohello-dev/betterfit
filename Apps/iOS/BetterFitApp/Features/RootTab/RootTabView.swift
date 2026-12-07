@@ -51,7 +51,7 @@ struct RootTabView: View {
     @State private var showProfile = false
     @State private var searchQuery = ""
     @State private var healthKitManager: HealthKitManager?
-    @State private var planManager = WorkoutPlanManager()
+    @State private var planManager: WorkoutPlanManager
     @State private var summaryData: WorkoutSummaryData?
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
@@ -63,6 +63,7 @@ struct RootTabView: View {
         user: AuthenticatedUser?,
         onShowSignIn: @escaping () -> Void,
         onLogout: (() -> Void)?,
+        trainingSetup: TrainingSetup? = nil,
         isSupabaseConfigured: Bool = true,
         showGuestBanner: Binding<Bool> = .constant(false)
     ) {
@@ -72,6 +73,7 @@ struct RootTabView: View {
         self.user = user
         self.onShowSignIn = onShowSignIn
         self.onLogout = onLogout
+        self._planManager = State(initialValue: WorkoutPlanManager(trainingSetup: trainingSetup))
         self.isSupabaseConfigured = isSupabaseConfigured
         self._showGuestBanner = showGuestBanner
     }

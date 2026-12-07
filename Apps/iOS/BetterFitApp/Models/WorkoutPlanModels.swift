@@ -108,11 +108,14 @@ enum WorkoutType: String, CaseIterable, Equatable {
 final class WorkoutPlanManager {
     private(set) var planDays: [Date: WorkoutPlanDay] = [:]
     private let calendar = Calendar.current
+    private let trainingSetup: TrainingSetup?
+    var usesTrainingSetup: Bool { trainingSetup != nil }
 
     // Push/Pull/Legs split pattern
     private let splitPattern: [WorkoutType?] = [.push, nil, .pull, .legs, nil, .upper, nil]
 
-    init() {
+    init(trainingSetup: TrainingSetup? = nil) {
+        self.trainingSetup = trainingSetup
         generateInitialPlan()
     }
 
@@ -121,6 +124,7 @@ final class WorkoutPlanManager {
     /// Generate a 4-week workout plan starting from today
     func generateInitialPlan() {
         let today = calendar.startOfDay(for: Date.now)
+        let equipment = GymProfileStore().load().availableEquipment
 
         // Generate 4 weeks (28 days) of workouts
         for dayOffset in 0..<28 {
@@ -129,10 +133,15 @@ final class WorkoutPlanManager {
             }
 
             let weekdayIndex = (calendar.component(.weekday, from: date) + 5) % 7  // Mon=0, Sun=6
-            let workoutType = splitPattern[weekdayIndex]
+            let workoutType = if let trainingSetup {
+                trainingSetup.workoutType(onDayOffset: dayOffset)
+            } else {
+                splitPattern[weekdayIndex]
+            }
             let isRest = workoutType == nil
-
-            let exercises = isRest ? [] : generateExercises(for: workoutType!)
+            let exercises = workoutType.map { type in
+                trainingSetup?.exercises(for: type, equipment: equipment) ?? generateExercises(for: type)
+            } ?? []
 
             planDays[date] = WorkoutPlanDay(
                 date: date,
