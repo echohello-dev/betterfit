@@ -244,7 +244,7 @@ extension ActiveSessionView {
 
     var dock: some View {
         let complete = current.map { loggedCount(for: $0) >= setCount(for: $0) } ?? true
-        return BFGlassDock(usesLiquidGlass: true) {
+        return HStack(spacing: BFSpacing.sm) {
             BFDockPrimaryButton(
                 title: complete
                     ? "Next exercise"
@@ -267,7 +267,10 @@ extension ActiveSessionView {
                 sessionEditMenu(current)
             }
         }
-        .padding(.bottom, BFSpacing.sm)
+        .padding(.horizontal, BFSpacing.pageHorizontal)
+        .padding(.vertical, BFSpacing.sm)
+        .background(BFColors.background(for: colorScheme), ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func sessionEditMenu(_ exercise: WorkoutExercise) -> some View {
