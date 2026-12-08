@@ -11,7 +11,6 @@ import SwiftUI
 
 struct ExerciseDetailSheet: View {
     @Environment(\.colorScheme) var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let exercise: PlannedExercise
     let theme: AppTheme
@@ -67,12 +66,6 @@ struct ExerciseDetailSheet: View {
         List {
             if hasDemo {
                 ExerciseDemoView(exerciseName: exercise.displayName, fillsWidth: true)
-                    .visualEffect { content, geometry in
-                        let offset = max(0, -geometry.frame(in: .scrollView).minY)
-                        let progress = min(1, offset / max(1, geometry.size.height))
-                        return content.opacity(1 - progress)
-                            .scaleEffect(reduceMotion ? 1 : 1 - progress * 0.06)
-                    }
                     .bfLedgerListRow(inset: 0)
             }
 

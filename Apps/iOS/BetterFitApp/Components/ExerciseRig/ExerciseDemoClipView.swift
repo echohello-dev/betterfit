@@ -56,12 +56,15 @@ struct ExerciseDemoClipView: View {
                     Image(uiImage: image).resizable().scaledToFit()
                 }
                 ExerciseDemoVideoSurface(player: playback.player)
-                if !playback.wantsPlayback {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(BFColors.accentInk)
-                        .background(Circle().fill(BFColors.accent))
-                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: playback.wantsPlayback ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BFColors.textPrimary(for: .dark))
+                    .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                    .background(Circle().fill(BFColors.surfaceRaised(for: .dark)))
+                    .padding(BFSpacing.md)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }

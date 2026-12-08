@@ -1,15 +1,28 @@
 import XCTest
 
 final class ExerciseDemoUITests: XCTestCase {
-    func testRigStyleCarriesFromPlanIntoLiveWorkout() throws {
+    func testBenchPressDemoOpensAtTopOfLiveWorkoutUsingPlanStyle() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
         app.launch()
         defer { app.terminate() }
 
+        let frequent = app.buttons["Frequent"]
+        XCTAssertTrue(app.staticTexts["Plan"].waitForExistence(timeout: 10))
+        scrollTo(frequent, in: app)
+        frequent.tap()
+
+        let push = app.staticTexts["Push A"].firstMatch
+        scrollTo(push, in: app)
+        push.tap()
+        let adopt = app.buttons["Use plan"]
+        XCTAssertTrue(adopt.waitForExistence(timeout: 5))
+        adopt.tap()
+
         let first = app.buttons["plan-exercise-0"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !first.isHittable { app.swipeDown() }
         first.tap()
         XCTAssertTrue(app.buttons["exercise-rig-player"].waitForExistence(timeout: 5))
         selectRigStyle("Ink illustration", in: app)
@@ -21,23 +34,24 @@ final class ExerciseDemoUITests: XCTestCase {
         let start = app.buttons["Start workout"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
-        openExerciseForm(in: app)
+        let player = app.buttons["exercise-rig-player"]
+        XCTAssertTrue(player.waitForExistence(timeout: 5))
+        XCTAssertTrue(player.isHittable)
+        XCTAssertTrue(player.label.localizedCaseInsensitiveContains("Bench press"))
+        let title = app.staticTexts["Bench press"].firstMatch
+        XCTAssertTrue(title.exists)
+        XCTAssertLessThanOrEqual(player.frame.maxY, title.frame.minY)
         XCTAssertTrue(app.staticTexts["CEL SHADED"].exists)
 
-        let player = app.buttons["exercise-rig-player"]
-        for _ in 0..<4 where !player.isHittable { app.swipeUp() }
-        XCTAssertTrue(player.isHittable)
         let wasPlaying = player.value as? String == "Playing"
         player.tap()
         XCTAssertEqual(player.value as? String, wasPlaying ? "Paused" : "Playing")
         selectRigStyle("Ink illustration", in: app)
     }
 
-    private func openExerciseForm(in app: XCUIApplication) {
-        let disclosure = app.buttons["Exercise form"]
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
-        disclosure.tap()
-        XCTAssertTrue(app.buttons["exercise-rig-player"].waitForExistence(timeout: 5))
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable)
     }
 
     private func selectRigStyle(_ title: String, in app: XCUIApplication) {

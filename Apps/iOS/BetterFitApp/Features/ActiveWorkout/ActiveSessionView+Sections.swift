@@ -98,15 +98,6 @@ extension ActiveSessionView {
                 )
             }
             .padding(.top, 10)
-
-            if ExerciseDemoView.hasDemo(for: we.exercise.name) {
-                DisclosureGroup("Exercise form") {
-                    ExerciseDemoView(exerciseName: we.exercise.name)
-                }
-                .font(BFTypography.footnoteEmphasis)
-                .padding(.top, BFSpacing.md)
-                .id(we.id)
-            }
         }
         .padding(.horizontal, BFSpacing.pageHorizontal)
         .padding(.top, 4)

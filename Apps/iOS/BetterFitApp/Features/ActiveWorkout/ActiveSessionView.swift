@@ -125,6 +125,11 @@ struct ActiveSessionView: View {
                 } else if let current {
                     ScrollViewReader { proxy in
                         List {
+                            if ExerciseDemoView.hasDemo(for: current.exercise.name) {
+                                ExerciseDemoView(exerciseName: current.exercise.name, fillsWidth: true)
+                                    .padding(.bottom, BFSpacing.md)
+                                    .bfLedgerListRow(inset: 0)
+                            }
                             exerciseHeader(current).bfLedgerListRow(inset: 0)
                             if let deadline = session.restDeadline {
                                 restBar(until: deadline).bfLedgerListRow(inset: 0)

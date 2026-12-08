@@ -20,8 +20,7 @@ final class WorkoutCompletionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 of 4 logged"].waitForExistence(timeout: 5))
 
         let nextReps = app.textFields["session-set-reps-1"]
-        for _ in 0..<3 where !nextReps.isHittable { app.swipeUp() }
-        XCTAssertTrue(nextReps.isHittable)
+        scrollAboveFooter(nextReps, footer: log, in: app)
         let initialReps = nextReps.value as? String
         nextReps.tap()
         nextReps.typeText("1")
@@ -44,6 +43,7 @@ final class WorkoutCompletionUITests: XCTestCase {
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
         XCTAssertNotEqual(timer.label, firstTime)
         XCTAssertTrue(app.staticTexts["1 of 4 logged"].exists)
+        scrollAboveFooter(nextReps, footer: log, in: app)
         XCTAssertEqual(nextReps.value as? String, editedReps)
     }
 
@@ -72,5 +72,14 @@ final class WorkoutCompletionUITests: XCTestCase {
         for _ in 0..<4 where !start.isHittable { app.swipeUp() }
         XCTAssertTrue(start.isHittable)
         start.tap()
+    }
+
+    private func scrollAboveFooter(_ field: XCUIElement, footer: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 {
+            if field.isHittable && field.frame.maxY < footer.frame.minY { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(field.isHittable)
+        XCTAssertLessThan(field.frame.maxY, footer.frame.minY)
     }
 }
