@@ -8,13 +8,12 @@ final class WorkoutCompletionUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        let start = app.buttons["Start workout"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        startLegsWorkout(in: app)
 
         let timer = app.staticTexts["session-elapsed-time"]
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
         let firstTime = timer.label
+        XCTAssertNotNil(firstTime.range(of: #"^00:00:\d{2}$"#, options: .regularExpression))
         let log = app.buttons["session-primary-action"]
         XCTAssertTrue(log.exists)
         log.tap()
@@ -32,10 +31,11 @@ final class WorkoutCompletionUITests: XCTestCase {
         let insights = app.buttons["Insights"]
         insights.tap()
         XCTAssertTrue(app.staticTexts["Sets logged"].waitForExistence(timeout: 5))
-        let progress = app.staticTexts.matching(NSPredicate(format: "label == %@", "1/13")).firstMatch
+        let progress = app.staticTexts.matching(NSPredicate(format: "label == %@", "1/17")).firstMatch
         XCTAssertTrue(progress.exists)
         XCTAssertTrue(app.staticTexts["Day streak"].exists)
         XCTAssertTrue(app.staticTexts["Recent workouts"].exists)
+        XCTAssertNotEqual(timer.label, firstTime)
 
         app.buttons["Back to plan"].tap()
         let resume = app.buttons["Resume workout"]
@@ -54,9 +54,7 @@ final class WorkoutCompletionUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        let start = app.buttons["Start workout"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        startLegsWorkout(in: app)
 
         let log = app.buttons["session-primary-action"]
         XCTAssertTrue(log.waitForExistence(timeout: 5))
@@ -66,5 +64,13 @@ final class WorkoutCompletionUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["4 of 4 logged"].waitForExistence(timeout: 5))
         XCTAssertTrue(log.label.contains("Next exercise"))
+    }
+
+    private func startLegsWorkout(in app: XCUIApplication) {
+        let start = app.buttons.matching(NSPredicate(format: "label == %@", "Start Legs A")).firstMatch
+        XCTAssertTrue(app.staticTexts["Plan"].waitForExistence(timeout: 10))
+        for _ in 0..<4 where !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
     }
 }

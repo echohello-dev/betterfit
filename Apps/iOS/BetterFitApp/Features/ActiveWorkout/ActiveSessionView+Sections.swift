@@ -42,11 +42,14 @@ extension ActiveSessionView {
             }
 
             Spacer(minLength: 0)
-            Text(startedAt, style: .timer)
-                .font(BFTypography.elapsedTime)
-                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                .padding(.trailing, 6)
-                .accessibilityIdentifier("session-elapsed-time")
+            TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                let seconds = max(0, context.date.timeIntervalSince(startedAt).rounded(.down))
+                Text(Duration.seconds(seconds), format: .time(pattern: .hourMinuteSecond(padHourToLength: 2)))
+                    .font(BFTypography.elapsedTime)
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                    .accessibilityIdentifier("session-elapsed-time")
+            }
+            .padding(.trailing, 6)
         }
         .padding(.horizontal, 16)
         .padding(.top, BFSpacing.sm)
@@ -178,10 +181,9 @@ extension ActiveSessionView {
                 .font(BFTypography.footnoteEmphasis)
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
-                Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+                let seconds = max(0, deadline.timeIntervalSince(context.date).rounded(.up))
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond(padMinuteToLength: 2)))
                     .font(BFTypography.statMedium)
-                    .monospacedDigit()
                     .foregroundStyle(BFColors.textPrimary(for: colorScheme))
             }
             Spacer()

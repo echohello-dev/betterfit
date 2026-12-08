@@ -160,6 +160,7 @@ extension ActiveSessionView {
                 .accessibilityIdentifier(identifier)
                 .keyboardType(keyboard)
                 .font(BFTypography.setValue)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(
                     enabled
                         ? BFColors.textPrimary(for: colorScheme)
