@@ -235,6 +235,22 @@ extension ActiveSessionView {
     // MARK: - Dock
 
     var dock: some View {
+        Group {
+            #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    GlassEffectContainer(spacing: 0) { dockButtons }
+                } else {
+                    dockButtons
+                }
+            #else
+                dockButtons
+            #endif
+        }
+        .padding(.horizontal, BFSpacing.pageHorizontal)
+        .padding(.vertical, BFSpacing.sm)
+    }
+
+    private var dockButtons: some View {
         let complete = current.map { loggedCount(for: $0) >= setCount(for: $0) } ?? true
         return HStack(spacing: BFSpacing.sm) {
             BFDockPrimaryButton(
@@ -242,7 +258,8 @@ extension ActiveSessionView {
                     ? "Next exercise"
                     : "Log \(displayLoad(weight)) × \(reps)",
                 systemImage: complete ? "arrow.right" : "checkmark",
-                standalone: false
+                standalone: false,
+                usesLiquidGlass: true
             ) {
                 if complete {
                     advanceExercise()
@@ -252,17 +269,13 @@ extension ActiveSessionView {
             }
             .accessibilityIdentifier("session-primary-action")
 
-            BFDockButton(systemImage: "timer", label: "Start rest timer") {
+            BFDockButton(systemImage: "timer", label: "Start rest timer", usesLiquidGlass: true) {
                 startRest()
             }
             if let current {
                 sessionEditMenu(current)
             }
         }
-        .padding(.horizontal, BFSpacing.pageHorizontal)
-        .padding(.vertical, BFSpacing.sm)
-        .background(BFColors.background(for: colorScheme), ignoresSafeAreaEdges: .bottom)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private func sessionEditMenu(_ exercise: WorkoutExercise) -> some View {
@@ -292,7 +305,7 @@ extension ActiveSessionView {
             }
             .disabled(!canChangeExercise)
         } label: {
-            BFDockIcon(systemImage: "ellipsis")
+            BFDockIcon(systemImage: "ellipsis", usesLiquidGlass: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Workout editing options")
