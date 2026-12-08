@@ -31,12 +31,15 @@ require(ExerciseDemoCatalog.entry(for: "Band Tricep Pushdown", in: entries) == n
 require(entries.filter { $0.generated != nil }.count == 8, "Generated-video availability drift")
 for entry in entries {
     for style in [ExerciseDemoStyle.ink, .toon] {
-        let video = resources.appendingPathComponent("\(style.rawValue)-\(entry.slug).mp4")
-        let poster = resources.appendingPathComponent("\(style.rawValue)-\(entry.slug).jpg")
-        let data = try Data(contentsOf: video, options: .mappedIfSafe)
-        require(data.count > 1_000, "Empty video \(video.lastPathComponent)")
-        let jpeg = try Data(contentsOf: poster)
-        require(jpeg.starts(with: [0xFF, 0xD8, 0xFF]), "Invalid JPEG poster \(poster.lastPathComponent)")
+        for prefix in ["", "dark-"] {
+            let name = "\(prefix)\(style.rawValue)-\(entry.slug)"
+            let video = resources.appendingPathComponent("\(name).mp4")
+            let poster = resources.appendingPathComponent("\(name).jpg")
+            let data = try Data(contentsOf: video, options: .mappedIfSafe)
+            require(data.count > 1_000, "Empty video \(video.lastPathComponent)")
+            let jpeg = try Data(contentsOf: poster)
+            require(jpeg.starts(with: [0xFF, 0xD8, 0xFF]), "Invalid JPEG poster \(poster.lastPathComponent)")
+        }
     }
     if let generated = entry.generated {
         let bundled = resources.appendingPathComponent("generated-\(entry.slug).mp4")
@@ -46,4 +49,4 @@ for entry in entries {
     }
 }
 print("PASS: all \(coveredSlugs.count) rig movements are discoverable, "
-    + "with \(entries.count * 2) bundled loops and posters and no incorrect variant matches")
+    + "with \(entries.count * 4) bundled loops and posters and no incorrect variant matches")

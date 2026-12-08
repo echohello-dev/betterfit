@@ -120,7 +120,9 @@ extension ActiveSessionView {
                     .frame(width: 28, alignment: .leading)
             }
 
-            if let thumbnail = ExerciseDemoThumbnail.image(for: we.exercise.name, style: exerciseDemoStyle) {
+            if let thumbnail = ExerciseDemoThumbnail.image(
+                for: we.exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+            ) {
                 BFLedgerThumbnail(image: thumbnail)
             }
 

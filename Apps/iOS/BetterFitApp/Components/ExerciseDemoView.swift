@@ -17,7 +17,14 @@ struct ExerciseDemoView: View {
     private var style: ExerciseDemoStyle {
         preferredStyle == .generated && entry?.videoURL(style: .generated) == nil ? .ink : preferredStyle
     }
-    private var videoURL: URL? { entry?.videoURL(style: style) }
+    private var usesDarkRig: Bool { colorScheme == .dark && style != .generated }
+    private var videoURL: URL? { entry?.videoURL(style: style, dark: usesDarkRig) }
+
+    private var stageBackground: Color {
+        if usesDarkRig || style == .generated { return BFColors.surface(for: colorScheme) }
+        return style == .ink ? Color(red: 0.953, green: 0.941, blue: 0.906)
+            : Color(red: 0.929, green: 0.918, blue: 0.882)
+    }
 
     static func hasDemo(for exerciseName: String) -> Bool {
         ExerciseDemoCatalog.entry(for: exerciseName)?.videoURL(style: .ink) != nil
@@ -46,12 +53,15 @@ struct ExerciseDemoView: View {
     @ViewBuilder
     private var content: some View {
         if let videoURL {
-            ExerciseDemoClipView(url: videoURL, posterURL: entry?.posterURL(style: style),
-                                 isRig: style != .generated, exerciseName: exerciseName)
-                .id(videoURL)
-                .background(style == .ink ? Color(red: 0.953, green: 0.941, blue: 0.906)
-                    : style == .toon ? Color(red: 0.925, green: 0.918, blue: 0.882)
-                    : BFColors.surface(for: colorScheme))
+            ExerciseDemoClipView(
+                url: videoURL,
+                posterURL: entry?.posterURL(style: style, dark: usesDarkRig),
+                isRig: style != .generated,
+                exerciseName: exerciseName
+            )
+            .id(videoURL)
+            .padding(style == .generated ? BFSpacing.sm : 0)
+            .background(stageBackground)
         } else {
             placeholder
         }
