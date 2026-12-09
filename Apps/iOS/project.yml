@@ -1,6 +1,7 @@
 name: BetterFit
 options:
   bundleIdPrefix: dev.echohello
+  defaultConfig: Debug
   deploymentTarget:
     iOS: "17.0"
     watchOS: "10.0"
@@ -8,6 +9,11 @@ options:
 packages:
   BetterFit:
     path: ../..
+
+configs:
+  Debug: debug
+  Release: release
+  AppStore: release
 
 targets:
   BetterFitApp:
@@ -66,6 +72,10 @@ targets:
       configs:
         Debug:
           CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
+        AppStore:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: $(BETTERFIT_APP_STORE_PROFILE)
     capabilities:
       healthKit: true
     dependencies:
