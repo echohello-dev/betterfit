@@ -24,8 +24,8 @@ struct WorkoutHomeView: View {
     @State var workoutType: WorkoutType? = .pull
     @State var source = "suggested"
     @State var showAddExercise = false
-    @State var showEquipment = false
-    @State var availableEquipment: Set<Equipment> = Set(Equipment.allCases)
+    @State var showGym = false
+    @State var gymProfiles = GymProfileStore().load()
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
     /// When set, the add-exercise sheet swaps this exercise in place (Replace flow).
@@ -175,9 +175,11 @@ struct WorkoutHomeView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showEquipment) {
-            equipmentSheet
-                .presentationDetents([.medium])
+        .sheet(isPresented: $showGym) {
+            GymSettingsView(profiles: $gymProfiles) { equipment in
+                betterFit.equipmentSwapManager.setAvailableEquipment(equipment)
+            }
+                .presentationDetents([.large])
         }
         .sheet(item: $selectedExercise) { exercise in
             ExerciseDetailSheet(

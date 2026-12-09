@@ -232,12 +232,18 @@ struct BetterFitApp: App {
 
     private func initializeBetterFitWithLocalPersistence() {
         let localPersistence = LocalPersistenceService()
-        betterFit = BetterFit(persistenceService: localPersistence)
+        initializeBetterFit(persistenceService: localPersistence)
     }
 
     private func initializeBetterFitWithSupabasePersistence() {
         let supabasePersistence = authService.makePersistenceService()
-        betterFit = BetterFit(persistenceService: supabasePersistence)
+        initializeBetterFit(persistenceService: supabasePersistence)
+    }
+
+    private func initializeBetterFit(persistenceService: PersistenceProtocol) {
+        let instance = BetterFit(persistenceService: persistenceService)
+        instance.equipmentSwapManager.setAvailableEquipment(GymProfileStore().load().availableEquipment)
+        betterFit = instance
     }
 
     // MARK: - Data Migration
