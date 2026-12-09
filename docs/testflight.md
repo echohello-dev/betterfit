@@ -106,3 +106,47 @@ or notifications.
 Apple documents [automatic distribution signing](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases),
 [build-number format](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
 and [required-reason privacy declarations](https://developer.apple.com/documentation/technotes/tn3183-adding-required-reason-api-entries-to-your-privacy-manifest).
+
+## App Store releases in GitHub Actions
+
+The [App Store Release workflow](../.github/workflows/app-store.yml) operates on
+an existing BetterFit iOS version in App Store Connect. Create the draft, complete
+the listing and review metadata, and select manual release. Run the workflow
+from `main` with the exact app version and build number. The workflow calls
+`mise run ios:app-store`, which runs the release steps in Python.
+
+| Action | Result |
+| --- | --- |
+| `status` | Read the draft and build state using the configured Apple credentials. |
+| `upload-and-attach` | Archive from `main`, export with Apple Distribution signing, upload the IPA, wait for processing and attach the build. |
+| `attach` | Wait for and attach an existing upload. Use this after a processing timeout. |
+| `submit` | Verify the attached build and send the manually released version for App Review. |
+| `release` | Request public distribution after Apple moves the version to Pending Developer Release. |
+
+Set up the `app-store` GitHub Actions environment with deployment branches
+restricted to `main`. All actions use the `ASC_KEY_ID` and `ASC_ISSUER_ID`
+environment variables and the `ASC_PRIVATE_KEY_B64` environment secret.
+Use a team [App Store Connect API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
+with the App Manager role. The secret contains the base64-encoded `.p8` file.
+
+For `upload-and-attach`, also set the `APPLE_TEAM_ID` environment variable
+and these environment secrets.
+
+- `APP_STORE_CERTIFICATE_B64` contains the base64-encoded Apple Distribution `.p12` certificate and private key.
+- `APP_STORE_CERTIFICATE_PASSWORD` contains the password used to export the `.p12`.
+- `APP_STORE_PROFILE_B64` contains the base64-encoded App Store provisioning profile for `dev.echohello.BetterFit`, created with that distribution certificate and the app's capabilities.
+
+Select the backend for each new upload. Guest mode is the default. Supabase
+mode uses the `APP_STORE_SUPABASE_URL` environment variable and the
+`APP_STORE_SUPABASE_ANON_KEY` environment secret, with the same public client
+configuration validation as local archives.
+
+GitHub masks values supplied through environment secrets. The signing code
+keeps its generated keychain password inside signing commands. The workflow
+keeps Xcode diagnostics on the temporary runner and reports App Store Connect
+CLI failures without printing the tool's raw output.
+
+Run `status` to verify access before a release. Complete any outstanding export
+compliance in App Store Connect before submitting, and wait for Apple approval
+before running `release`. Draft submissions containing additional review items
+can be submitted together from App Store Connect.

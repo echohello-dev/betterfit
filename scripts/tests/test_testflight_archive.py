@@ -89,6 +89,22 @@ class TestFlightArchiveTests(unittest.TestCase):
             self.assertTrue(options["testFlightInternalTestingOnly"])
             self.assertFalse(options["manageAppVersionAndBuildNumber"])
 
+    def test_app_store_export_uses_only_the_selected_distribution_profile(self):
+        profile = "A0C785C1-3BFF-4C3B-917E-C128F5605A40"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "release"
+            config = release.prepare(
+                output, "2026.12.0", "3", "ABCDEFGHIJ", "guest",
+                release.public_configuration("guest", None), profile,
+            )
+            options = plistlib.loads((output / "ExportOptions.plist").read_bytes())
+            self.assertEqual(options["signingStyle"], "manual")
+            self.assertEqual(options["signingCertificate"], "Apple Distribution")
+            self.assertFalse(options["testFlightInternalTestingOnly"])
+            self.assertEqual(options["provisioningProfiles"], {"dev.echohello.BetterFit": profile})
+            self.assertIn(f"BETTERFIT_APP_STORE_PROFILE = {profile}\n", config.read_text())
+            self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER", config.read_text())
+
     def test_log_redacts_public_values_and_xcconfig_url_rendering(self):
         config = {"SUPABASE_URL": "https://project.supabase.co", "SUPABASE_ANON_KEY": "sb_publishable_fixture"}
         log = "https://project.supabase.co https:/$()/project.supabase.co sb_publishable_fixture"
