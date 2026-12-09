@@ -45,7 +45,13 @@ extension WorkoutHomeView {
                 BFSpecItem(value: "\(max(muscleCount, 1))", label: "Muscles"),
             ],
             yellow: theme.prefersYellowHeaders
-        )
+        ) {
+            TimelineView(.everyMinute) { context in
+                let weekday = Calendar.autoupdatingCurrent.component(.weekday, from: context.date)
+                PlanDayArtwork(weekday: weekday, onYellow: theme.prefersYellowHeaders)
+                    .id(weekday)
+            }
+        }
     }
 
     // MARK: - Quick actions

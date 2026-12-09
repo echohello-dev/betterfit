@@ -201,7 +201,8 @@ extension ActiveSessionView {
     private func sessionOrderTrailing(isCurrent: Bool, done: Int, total: Int) -> some View {
         if done >= total {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(BFColors.accentText(for: colorScheme))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(BFColors.accentInk, BFColors.workoutSuccess)
         } else if isCurrent {
             Text("Now")
                 .font(BFTypography.captionEmphasis)
