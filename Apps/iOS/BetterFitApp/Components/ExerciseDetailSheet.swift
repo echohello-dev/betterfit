@@ -11,6 +11,8 @@ import SwiftUI
 
 struct ExerciseDetailSheet: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let exercise: PlannedExercise
     let theme: AppTheme
     let onDelete: () -> Void
@@ -22,6 +24,7 @@ struct ExerciseDetailSheet: View {
         .rawValue
 
     @State private var setRows: [PlannedSet] = []
+    @State private var showsCompactTitle = false
     /// Draft text for the in-progress field (so empty reps don't auto-become 0).
     @State private var rowLoadDraft: [Int: String] = [:]
     @State private var rowRepsDraft: [Int: String] = [:]
@@ -60,122 +63,142 @@ struct ExerciseDetailSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    exerciseHeader
-                    if ExerciseDemoView.hasDemo(for: exercise.displayName) {
-                        DisclosureGroup("Exercise form") {
-                            ExerciseDemoView(exerciseName: exercise.displayName)
-                        }
+        let hasDemo = ExerciseDemoView.hasDemo(for: exercise.displayName)
+        List {
+            if hasDemo {
+                ExerciseDemoView(exerciseName: exercise.displayName, fillsWidth: true)
+                    .visualEffect { content, geometry in
+                        let offset = max(0, -geometry.frame(in: .scrollView).minY)
+                        let progress = min(1, offset / max(1, geometry.size.height))
+                        return content.opacity(1 - progress)
+                            .scaleEffect(reduceMotion ? 1 : 1 - progress * 0.06)
                     }
-                    quickActionButtons
-                    Divider().padding(.vertical, 4)
-                    setsEditor
-                    Color.clear.frame(height: 80)
-                }
-                .padding(20)
+                    .bfLedgerListRow(inset: 0)
             }
-            .bfPageBackground()
-            .navigationTitle("Exercise Details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("\(setRows.count) sets")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Save") { saveChanges() }.fontWeight(.semibold)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 10) {
-                    Button {
-                        removeSet()
-                    } label: {
-                        Label("Remove set", systemImage: "minus.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(setRows.count > 1 ? BFColors.textPrimary(for: colorScheme) : BFColors.textTertiary(for: colorScheme))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: BFControlSize.buttonMedium)
-                            .background(Capsule().fill(BFColors.surfaceRaised(for: colorScheme)))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(setRows.count <= 1)
 
-                    Button {
-                        addSet()
-                    } label: {
-                        Label("Add set", systemImage: "plus.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(BFColors.accentInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: BFControlSize.buttonMedium)
-                            .background(Capsule().fill(BFColors.accent))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(setRows.count >= 10)
+            exerciseHeader
+                .padding(.vertical, BFSpacing.lg)
+                .bfLedgerListRow()
+                .accessibilityIdentifier("planned-exercise-title")
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 48 } action: { compact in
+                    withAnimation(.easeOut(duration: 0.18)) { showsCompactTitle = compact }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-                .background(BFColors.backgroundElevated(for: colorScheme))
+
+            setEditorHeader
+                .bfLedgerListRow()
+            ForEach(Array(setRows.enumerated()), id: \.offset) { index, row in
+                setEditorRow(index: index, row: row)
+                    .bfLedgerListRow()
             }
+        }
+        .bfLedgerList()
+        .bfPageBackground()
+        .presentationDragIndicator(.visible)
+        .overlay(alignment: .top) {
+            if showsCompactTitle {
+                compactExerciseTitle
+                    .padding(.top, BFSpacing.sm)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            editingBar
         }
     }
 
-    // MARK: - Weight unit
-    // Moved to global Settings.
+    // MARK: - Editing controls
 
-    // MARK: - Per-set editor
+    private var compactExerciseTitle: some View {
+        let title = Text(exercise.displayName)
+            .font(BFTypography.subheadlineEmphasis)
+            .lineLimit(1)
+            .padding(.horizontal, BFSpacing.lg)
+            .padding(.vertical, BFSpacing.sm)
 
-    private var setsEditor: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        return title.bfLiquidGlass(in: Capsule(), enabled: !reduceTransparency) { content in
+            content.background(BFColors.backgroundElevated(for: colorScheme), in: .capsule)
+        }
+    }
+
+    private var editingBar: some View {
+        HStack(spacing: BFSpacing.sm) {
+            if focusedRow == nil {
+                editingMenu
+            }
+
+            Button { dismiss() } label: {
+                Text("Cancel")
+                    .frame(minWidth: 76, minHeight: BFControlSize.minTapTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(BFGhostButtonStyle(color: BFColors.textPrimary(for: colorScheme)))
+
+            Button("Save", action: saveChanges)
+                .buttonStyle(.bfPrimary)
+        }
+        .padding(.horizontal, BFSpacing.pageHorizontal)
+        .padding(.vertical, BFSpacing.sm)
+        .background {
+            BFColors.backgroundElevated(for: colorScheme)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(BFColors.separator(for: colorScheme))
+                .frame(height: 1)
+        }
+    }
+
+    private var editingMenu: some View {
+        Menu {
+            Button("Add set", systemImage: "plus", action: addSet)
+            Button("Remove set", systemImage: "minus", role: .destructive) {
+                removeSet(at: setRows.count - 1)
+            }
+            .disabled(setRows.count <= 1)
+
+            Divider()
+            exerciseActions
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(BFTypography.headline)
+                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Exercise options")
+        .accessibilityIdentifier("planned-exercise-options")
+    }
+
+    // MARK: - Set editor
+
+    private var setEditorHeader: some View {
+        VStack(alignment: .leading, spacing: BFSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Sets")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(BFTypography.headline)
                 Spacer()
                 Text("Tap a value to edit")
-                    .font(.caption)
+                    .font(BFTypography.caption)
                     .foregroundStyle(BFColors.textTertiary(for: colorScheme))
             }
 
-            VStack(spacing: 0) {
-                // Header row
-                HStack(spacing: 8) {
-                    Text("#")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-                        .frame(width: 24, alignment: .leading)
-                    Text(currentUnit.rawValue.uppercased())
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                    Text("REPS")
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                    Color.clear.frame(width: 28)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-
-                ForEach(Array(setRows.enumerated()), id: \.offset) { index, row in
-                    setEditorRow(index: index, row: row)
-                }
+            HStack(spacing: BFSpacing.sm) {
+                Text("#").frame(width: 24, alignment: .leading)
+                Text(currentUnit.rawValue.uppercased())
+                    .frame(maxWidth: .infinity)
+                Text("REPS")
+                    .frame(maxWidth: .infinity)
             }
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(BFColors.surface(for: colorScheme))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(BFColors.border(for: colorScheme), lineWidth: 1)
-            }
+            .font(BFTypography.captionEmphasis)
+            .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+            .padding(.horizontal, BFSpacing.md)
+            .padding(.vertical, BFSpacing.xs)
         }
+        .padding(.bottom, BFSpacing.xs)
     }
 
     private func setEditorRow(index: Int, row: PlannedSet) -> some View {
@@ -186,81 +209,8 @@ struct ExerciseDetailSheet: View {
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 .frame(width: 24, alignment: .leading)
 
-            // KG field
-            HStack(spacing: 2) {
-                TextField("0", text: loadDraftBinding(for: index, fallback: row.load))
-                    .keyboardType(.decimalPad)
-                    .font(.system(size: 17, weight: .bold).monospacedDigit())
-                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .focused($focusedRow, equals: .load(index))
-                    .onSubmit { commitLoad(index) }
-                    .onChange(of: focusedRow) { _, new in
-                        if new != .load(index) { commitLoad(index) }
-                    }
-                Text(currentUnit.rawValue)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(BFColors.surfaceRaised(for: colorScheme))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        focusedRow == .load(index) ? BFColors.accent : BFColors.border(for: colorScheme),
-                        lineWidth: focusedRow == .load(index) ? 1.5 : 1
-                    )
-            }
-
-            // REPS field
-            HStack(spacing: 2) {
-                TextField("0", text: repsDraftBinding(for: index, fallback: row.reps))
-                    .accessibilityIdentifier("planned-set-reps-\(index)")
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 17, weight: .bold).monospacedDigit())
-                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .focused($focusedRow, equals: .reps(index))
-                    .onSubmit { commitReps(index) }
-                    .onChange(of: focusedRow) { _, new in
-                        if new != .reps(index) { commitReps(index) }
-                    }
-                Text("reps")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(BFColors.surfaceRaised(for: colorScheme))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        focusedRow == .reps(index) ? BFColors.accent : BFColors.border(for: colorScheme),
-                        lineWidth: focusedRow == .reps(index) ? 1.5 : 1
-                    )
-            }
-
-            // Remove row button
-            Button {
-                removeSet(at: index)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-            }
-            .buttonStyle(.plain)
-            .frame(width: 28)
-            .disabled(setRows.count <= 1)
-            .accessibilityLabel("Remove set \(index + 1)")
+            setEditorField(.load(index), index: index, row: row)
+            setEditorField(.reps(index), index: index, row: row)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -269,6 +219,62 @@ struct ExerciseDetailSheet: View {
                 .fill(BFColors.separator(for: colorScheme))
                 .frame(height: 1)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planned-set-\(index)")
+        .swipeActions(edge: .leading) {
+            Button {
+                focusedRow = .load(index)
+            } label: {
+                Label("Edit set", systemImage: "pencil")
+            }
+            .tint(BFColors.textSecondary(for: .light))
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if setRows.count > 1 {
+                Button(role: .destructive) {
+                    removeSet(at: index)
+                } label: {
+                    Label("Remove set", systemImage: "trash")
+                }
+                .tint(BFColors.surfaceRaised(for: .dark))
+                .accessibilityIdentifier("planned-remove-set-\(index)")
+            }
+        }
+    }
+
+    private func setEditorField(_ field: RowField, index: Int, row: PlannedSet) -> some View {
+        let isLoad = field == .load(index)
+        let text = isLoad ? loadDraftBinding(for: index, fallback: row.load)
+            : repsDraftBinding(for: index, fallback: row.reps)
+        let commit = isLoad ? { commitLoad(index) } : { commitReps(index) }
+
+        return HStack(spacing: 2) {
+            TextField("0", text: text)
+                .accessibilityIdentifier(isLoad ? "planned-set-load-\(index)" : "planned-set-reps-\(index)")
+                .keyboardType(isLoad ? .decimalPad : .numberPad)
+                .font(.system(size: 17, weight: .bold).monospacedDigit())
+                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .focused($focusedRow, equals: field)
+                .onSubmit(commit)
+                .onChange(of: focusedRow) { old, _ in
+                    if old == field { commit() }
+                }
+            Text(isLoad ? currentUnit.rawValue : "reps")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .background(BFColors.surfaceRaised(for: colorScheme), in: .rect(cornerRadius: BFRadius.small))
+        .overlay {
+            RoundedRectangle(cornerRadius: BFRadius.small)
+                .stroke(
+                    focusedRow == field ? BFColors.accent : BFColors.border(for: colorScheme),
+                    lineWidth: focusedRow == field ? 1.5 : 1
+                )
+        }
     }
 
     // MARK: - Mutations
@@ -276,10 +282,6 @@ struct ExerciseDetailSheet: View {
     private func addSet() {
         let last = setRows.last ?? PlannedSet()
         setRows.append(PlannedSet(load: last.load, reps: last.reps))
-    }
-
-    private func removeSet() {
-        removeSet(at: setRows.count - 1)
     }
 
     private func removeSet(at index: Int) {

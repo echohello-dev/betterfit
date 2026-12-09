@@ -7,6 +7,7 @@ import SwiftUI
 struct AddExerciseSheet: View {
     @Environment(\.colorScheme) var colorScheme
     @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
+    @AppStorage(ExerciseDemoStyle.storageKey) private var exerciseDemoStyle = ExerciseDemoStyle.ink
     let theme: AppTheme
     var isReplacing = false
     let onAdd: (PlannedExercise) -> Void
@@ -75,6 +76,7 @@ struct AddExerciseSheet: View {
         } label: {
             BFLedgerRow(
                 systemImage: categoryIcon(for: exercise.category),
+                thumbnail: ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle),
                 title: exercise.name,
                 meta: exercise.subtitle
             ) {
@@ -85,6 +87,7 @@ struct AddExerciseSheet: View {
             }
             .contentShape(Rectangle())
         }
+        .accessibilityIdentifier("exercise-picker-\(exercise.name)")
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
@@ -116,26 +119,8 @@ struct AddExerciseSheet: View {
             ScrollView {
                 if let exercise = selectedExercise {
                     VStack(spacing: 24) {
-                        // Exercise header
-                        VStack(spacing: 8) {
-                            Image(systemName: categoryIcon(for: exercise.category))
-                                .font(.system(size: 28, weight: .semibold))
-                                .foregroundStyle(BFColors.accentText(for: colorScheme))
-                                .frame(width: 64, height: 64)
-                                .background {
-                                    RoundedRectangle(cornerRadius: BFRadius.card)
-                                        .fill(BFColors.surfaceRaised(for: colorScheme))
-                                }
-                                .accessibilityHidden(true)
-
-                            Text(exercise.name)
-                                .font(.title2.weight(.bold))
-
-                            Text(exercise.subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                        }
-                        .padding(.bottom)
+                        configurationHeader(exercise)
+                            .padding(.bottom)
 
                         // Configuration
                         VStack(spacing: 20) {
@@ -294,6 +279,34 @@ struct AddExerciseSheet: View {
         case .core: return "circle.circle"
         case .cardio: return "heart.circle"
         case .compound: return "figure.strengthtraining.functional"
+        }
+    }
+}
+
+// MARK: - Configuration Header
+
+private extension AddExerciseSheet {
+    func configurationHeader(_ exercise: ExerciseTemplate) -> some View {
+        VStack(spacing: 8) {
+            if let thumbnail = ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle) {
+                BFLedgerThumbnail(image: thumbnail)
+            } else {
+                Image(systemName: categoryIcon(for: exercise.category))
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(BFColors.accentText(for: colorScheme))
+                    .frame(width: 64, height: 64)
+                    .background(
+                        BFColors.surfaceRaised(for: colorScheme), in: .rect(cornerRadius: BFRadius.card)
+                    )
+                    .accessibilityHidden(true)
+            }
+
+            Text(exercise.name)
+                .font(.title2.weight(.bold))
+
+            Text(exercise.subtitle)
+                .font(.subheadline)
+                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
         }
     }
 }

@@ -87,6 +87,7 @@ extension WorkoutHomeView {
                 BFLedgerRow(
                     gutter: String(format: "%02d", index + 1),
                     gutterAccent: index == 0,
+                    thumbnail: ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle),
                     title: exercise.name,
                     meta: summary,
                     accentEdge: index == 0
@@ -174,8 +175,12 @@ extension WorkoutHomeView {
             VStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.element.name) { _, item in
                     let preview = previewForName(item.name)
+                    let thumbnail = preview?.exercises.lazy.compactMap {
+                        ExerciseDemoThumbnail.image(for: $0.name, style: exerciseDemoStyle)
+                    }.first
                     BFLedgerRow(
                         systemImage: "dumbbell.fill",
+                        thumbnail: thumbnail,
                         title: item.name,
                         meta: item.meta,
                         dim: item.dim

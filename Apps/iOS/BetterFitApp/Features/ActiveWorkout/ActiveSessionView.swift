@@ -10,6 +10,7 @@ struct ActiveSessionView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
     @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
+    @AppStorage(ExerciseDemoStyle.storageKey) var exerciseDemoStyle = ExerciseDemoStyle.ink
 
     let betterFit: BetterFit?
     var theme: AppTheme = .defaultTheme
@@ -46,6 +47,7 @@ struct ActiveSessionView: View {
     @State var showFinish = false
     @State var showAddExercise = false
     @State var replacementID: UUID?
+    @State var completion: WorkoutCompletion?
 
     enum FieldFocus: Hashable {
         case headerLoad
@@ -126,17 +128,28 @@ struct ActiveSessionView: View {
             }
 
         }
+        .overlay(alignment: .bottom) {
+            if let completion, isVisible, focusedField == nil {
+                WorkoutCompletionFeedback(completion: completion)
+                    .id(completion.id)
+                    .padding(.bottom, BFSpacing.sm)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if current != nil && focusedField == nil {
                 dock
             }
         }
-        .onAppear(perform: bootstrap)
+        .onAppear {
+            bootstrap()
+            WorkoutCompletionAudio.shared.prepare()
+        }
         .onChange(of: isVisible) { _, visible in
             if !visible {
                 commitFocusedField()
                 focusedField = nil
                 stopRest()
+                completion = nil
             }
         }
         .task(id: restDeadline) {

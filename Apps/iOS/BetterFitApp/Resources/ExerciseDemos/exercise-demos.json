@@ -33,7 +33,8 @@
     "slug": "pull-up",
     "names": [
       "Pull Up",
-      "Pull-Up"
+      "Pull-Up",
+      "Pull-ups"
     ]
   },
   {
@@ -99,7 +100,11 @@
     "slug": "cable-tricep-pushdown",
     "names": [
       "Cable Tricep Pushdown",
-      "Cable Triceps Pushdown"
+      "Cable Triceps Pushdown",
+      "Tricep Pushdown",
+      "Tricep Pushdowns",
+      "Triceps Pushdown",
+      "Triceps Pushdowns"
     ]
   },
   {
@@ -142,7 +147,8 @@
   {
     "slug": "cable-crunch",
     "names": [
-      "Cable Crunch"
+      "Cable Crunch",
+      "Cable Crunches"
     ]
   },
   {
@@ -161,7 +167,8 @@
   {
     "slug": "hanging-leg-raise",
     "names": [
-      "Hanging Leg Raise"
+      "Hanging Leg Raise",
+      "Hanging Leg Raises"
     ]
   },
   {

@@ -200,15 +200,6 @@ extension ActiveSessionView {
             BFQuickAction(systemImage: "doc.on.doc", label: "Same for all sets") {
                 applyCurrentToAll(we)
             },
-            BFQuickAction(systemImage: "plus.circle", label: "Add a set") {
-                addSet(to: we)
-            },
-            BFQuickAction(
-                systemImage: isSuperset(we.id) ? "link.badge.plus" : "link",
-                label: isSuperset(we.id) ? "Unlink superset" : "Superset next"
-            ) {
-                toggleSuperset(withNextOf: we.id)
-            },
             BFQuickAction(systemImage: "timer", label: "Rest \(preferredRest)s") {
                 startRest()
             },
@@ -243,7 +234,7 @@ extension ActiveSessionView {
 
     var dock: some View {
         let complete = current.map { loggedCount(for: $0) >= setCount(for: $0) } ?? true
-        return BFGlassDock {
+        return BFGlassDock(usesLiquidGlass: true) {
             BFDockPrimaryButton(
                 title: complete
                     ? "Next exercise"
@@ -262,11 +253,44 @@ extension ActiveSessionView {
             BFDockButton(systemImage: "timer", label: "Start rest timer") {
                 startRest()
             }
-            BFDockButton(systemImage: "plus", label: "Add exercise") {
-                showAddExercise = true
+            if let current {
+                sessionEditMenu(current)
             }
         }
         .padding(.bottom, BFSpacing.sm)
+    }
+
+    private func sessionEditMenu(_ exercise: WorkoutExercise) -> some View {
+        let canChangeExercise = loggedCount(for: exercise) == 0
+        let hasSuperset = isSuperset(exercise.id)
+        let removableSet = (0..<setCount(for: exercise)).last { !isSetCompleted(we: exercise, index: $0) }
+        return Menu {
+            Button("Add set", systemImage: "plus") { addSet(to: exercise) }
+            if let removableSet, setCount(for: exercise) > 1 {
+                Button("Remove set", systemImage: "minus", role: .destructive) {
+                    removeSet(we: exercise, index: removableSet)
+                }
+            }
+            Divider()
+            Button("Add exercise", systemImage: "plus.circle") { showAddExercise = true }
+            Button("Swap exercise", systemImage: "arrow.triangle.2.circlepath") {
+                replacementID = exercise.id
+                showAddExercise = true
+            }
+            .disabled(!canChangeExercise)
+            Button(hasSuperset ? "Unlink superset" : "Superset next", systemImage: "link") {
+                toggleSuperset(withNextOf: exercise.id)
+            }
+            .disabled(!hasSuperset && exerciseIndex + 1 >= exercises.count)
+            Button("Remove exercise", systemImage: "trash", role: .destructive) {
+                removeExercise(exercise)
+            }
+            .disabled(!canChangeExercise)
+        } label: {
+            BFDockIcon(systemImage: "ellipsis")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Workout editing options")
     }
 
     var emptyState: some View {

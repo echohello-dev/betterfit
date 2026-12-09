@@ -20,6 +20,7 @@ extension ActiveSessionView {
             draftLoad = [:]
             draftReps = [:]
             completedSetIndexes = [:]
+            completion = nil
             exerciseIndex = 0
             setIndex = 0
         }

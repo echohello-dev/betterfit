@@ -1,7 +1,7 @@
 import BetterFit
 import SwiftUI
 
-// MARK: - Exercise Detail Sheet — header, quick actions & style
+// MARK: - Exercise Detail Sheet
 
 extension ExerciseDetailSheet {
 
@@ -27,40 +27,22 @@ extension ExerciseDetailSheet {
         }
     }
 
-    // MARK: - Quick actions
+    // MARK: - Exercise actions
 
-    var quickActionButtons: some View {
-        HStack(spacing: 12) {
-            quickActionButton(icon: "arrow.triangle.2.circlepath", label: "Swap exercise") {
-                dismiss(); onReplace()
-            }
-            quickActionButton(icon: "link", label: "Superset") {
-                dismiss(); onSuperset()
-            }
-            quickActionButton(icon: "trash", label: "Remove exercise") {
-                dismiss(); onDelete()
-            }
+    @ViewBuilder
+    var exerciseActions: some View {
+        Button("Swap exercise", systemImage: "arrow.triangle.2.circlepath") {
+            dismiss()
+            onReplace()
         }
-    }
-
-    func quickActionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(BFColors.surfaceRaised(for: colorScheme))
-                        .frame(width: 48, height: 48)
-                    Image(systemName: icon)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                }
-                Text(label)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-            }
-            .frame(maxWidth: .infinity)
+        Button("Superset", systemImage: "link") {
+            dismiss()
+            onSuperset()
         }
-        .buttonStyle(.plain)
+        Button("Remove exercise", systemImage: "trash", role: .destructive) {
+            dismiss()
+            onDelete()
+        }
     }
 
     // MARK: - Style

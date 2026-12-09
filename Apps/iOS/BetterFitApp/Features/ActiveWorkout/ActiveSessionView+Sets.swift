@@ -74,8 +74,10 @@ extension ActiveSessionView {
             if logged {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(BFColors.accentText(for: colorScheme))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(BFColors.accentInk, BFColors.accent)
                     .frame(width: 44, height: 44)
+                    .accessibilityLabel("Set logged")
             } else {
                 // Play = complete/log this set
                 Button {
@@ -92,7 +94,8 @@ extension ActiveSessionView {
             }
         }
         .padding(.vertical, 12)
-        .opacity(logged ? 0.7 : 1)
+        .background(logged ? BFColors.accent.opacity(0.10) : .clear)
+        .animation(.easeOut(duration: 0.22), value: logged)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(BFColors.separator(for: colorScheme))
@@ -236,8 +239,9 @@ extension ActiveSessionView {
 
     /// Complete (log) a specific set via the row play button.
     func completeSet(we: WorkoutExercise, index: Int) {
-        guard !isSetCompleted(we: we, index: index) else { return }
+        guard (0..<setCount(for: we)).contains(index), !isSetCompleted(we: we, index: index) else { return }
         commitFocusedField()
+        focusedField = nil
 
         let pair = setValues(for: we, index: index)
         setIndex = index
@@ -278,7 +282,16 @@ extension ActiveSessionView {
             betterFit?.updateActiveWorkout(updatedWorkout)
         }
 
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let total = setCount(for: we)
+        let finishedExercise = done.count == total
+        let finishedWorkout = finishedExercise && exercises.allSatisfy {
+            loggedCount(for: $0) >= setCount(for: $0)
+        }
+        let milestone: WorkoutCompletion.Milestone = finishedWorkout
+            ? .workout
+            : (finishedExercise ? .exercise : .set)
+        completion = WorkoutCompletion(milestone: milestone, progress: "\(done.count) of \(total) sets")
+        WorkoutCompletionAudio.shared.play(milestone)
 
         // Superset: after logging a set, flip to the partner for the same round
         // before resting (A1 → B1 → rest → A2 → B2 …).
@@ -309,6 +322,7 @@ extension ActiveSessionView {
         var done = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         done.remove(index)
         completedSetIndexes[we.id] = done
+        completion = nil
 
         if var updatedWorkout = workout, let idx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
             if updatedWorkout.exercises[idx].sets.indices.contains(index) {
@@ -357,12 +371,18 @@ extension ActiveSessionView {
     }
 
     func addSet(to we: WorkoutExercise) {
+        let wasComplete = loggedCount(for: we) >= setCount(for: we)
         var overrides = setOverrides[we.id] ?? defaultSets(for: we)
         overrides.append((weight, reps))
         setOverrides[we.id] = overrides
         if var updatedWorkout = workout, let idx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
             updatedWorkout.exercises[idx].sets.append(ExerciseSet(reps: reps, weight: weight))
             betterFit?.updateActiveWorkout(updatedWorkout)
+        }
+        if wasComplete {
+            completion = nil
+            setIndex = overrides.count - 1
+            loadDefaults(for: we)
         }
     }
 

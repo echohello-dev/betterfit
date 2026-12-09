@@ -32,6 +32,7 @@ final class WorkoutPreviewUITests: XCTestCase {
         let legsRow = app.staticTexts["Legs A"]
         scrollUntilHittable(legsRow)
         XCTAssertTrue(legsRow.isHittable, "Legs A should be listed under Start something else")
+        assertModelPreviewBeside(legsRow)
         legsRow.firstMatch.tap()
 
         let previewHeader = app.staticTexts.matching(
@@ -45,7 +46,9 @@ final class WorkoutPreviewUITests: XCTestCase {
             ).firstMatch.exists,
             "Preview should list the work section")
         XCTAssertTrue(app.staticTexts["5 exercises"].exists, "Preview should show the exercise count")
-        XCTAssertTrue(app.staticTexts["Back squat"].exists, "Preview should list Legs A exercises")
+        let backSquat = app.staticTexts["Back squat"]
+        XCTAssertTrue(backSquat.exists, "Preview should list Legs A exercises")
+        assertModelPreviewBeside(backSquat)
 
         let closeButton = app.buttons["Close"]
         XCTAssertTrue(closeButton.waitForExistence(timeout: 3), "Preview should offer a Close action")
@@ -89,6 +92,20 @@ final class WorkoutPreviewUITests: XCTestCase {
     }
 
     // MARK: - Helper Methods
+
+    private func assertModelPreviewBeside(_ title: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let titleFrame = title.frame
+        let thumbnails = app.images.matching(identifier: "exercise-model-preview").allElementsBoundByIndex
+        XCTAssertTrue(
+            thumbnails.contains { thumbnail in
+                thumbnail.frame.maxX <= titleFrame.minX
+                    && (thumbnail.frame.minY...thumbnail.frame.maxY).contains(titleFrame.midY)
+            },
+            "The exercise model preview should sit beside \(title.label)",
+            file: file,
+            line: line
+        )
+    }
 
     private func scrollUntilHittable(_ element: XCUIElement, maxSwipes: Int = 8) {
         for _ in 0..<maxSwipes {

@@ -56,33 +56,57 @@ struct BFQuickActions: View {
 
 // MARK: Glass dock
 
+extension View {
+    @ViewBuilder
+    func bfLiquidGlass<S: Shape, Fallback: View>(
+        in shape: S,
+        enabled: Bool,
+        @ViewBuilder fallback: (Self) -> Fallback
+    ) -> some View {
+        #if compiler(>=6.2)
+            if #available(iOS 26.0, *), enabled {
+                glassEffect(.regular, in: shape)
+            } else {
+                fallback(self)
+            }
+        #else
+            fallback(self)
+        #endif
+    }
+}
+
 /// Floating action dock. Content is a single HStack of equal-height controls
 /// (primary pill + square companions). Sits above the tab bar via safeAreaInset.
 struct BFGlassDock<Content: View>: View {
     var horizontalPadding: CGFloat = 12
+    var usesLiquidGlass = false
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        let shape = Capsule(style: .continuous)
+        let controls = HStack(alignment: .center, spacing: 8) {
             content
         }
         .frame(maxWidth: .infinity, minHeight: BFControlSize.buttonLarge, alignment: .center)
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background {
-            Capsule(style: .continuous)
-                .fill(reduceTransparency
-                      ? BFColors.backgroundElevated(for: scheme)
-                      : BFColors.glassFillStrong(for: scheme))
-                .overlay {
-                    Capsule(style: .continuous)
-                        .stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+
+        controls
+            .bfLiquidGlass(in: shape, enabled: usesLiquidGlass && !reduceTransparency) { content in
+                content.background {
+                    shape
+                        .fill(reduceTransparency
+                              ? BFColors.backgroundElevated(for: scheme)
+                              : BFColors.glassFillStrong(for: scheme))
+                        .overlay {
+                            shape.stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+                        }
+                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14), radius: 18, y: 6)
                 }
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.45 : 0.14), radius: 18, y: 6)
-        }
-        .padding(.horizontal, horizontalPadding)
+            }
+            .padding(.horizontal, horizontalPadding)
     }
 }
 
@@ -142,26 +166,36 @@ struct BFDockButton: View {
     let systemImage: String
     let label: String
     var action: () -> Void = {}
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(BFColors.textPrimary(for: scheme))
-                .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
-                .background {
-                    Circle()
-                        .fill(BFColors.glassHighlight(for: scheme))
-                        .overlay {
-                            Circle().stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
-                        }
-                }
-                .contentShape(Circle())
+            BFDockIcon(systemImage: systemImage)
         }
         .buttonStyle(.plain)
         .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
         .accessibilityLabel(label)
+    }
+}
+
+struct BFDockIcon: View {
+    let systemImage: String
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(BFColors.textPrimary(for: scheme))
+            .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
+            .background {
+                Circle()
+                    .fill(BFColors.glassHighlight(for: scheme))
+                    .overlay {
+                        Circle().stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+                    }
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Circle())
     }
 }
 

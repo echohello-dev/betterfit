@@ -11,7 +11,7 @@ final class ExerciseDemoUITests: XCTestCase {
         let first = app.buttons["plan-exercise-0"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         first.tap()
-        openExerciseForm(in: app)
+        XCTAssertTrue(app.buttons["exercise-rig-player"].waitForExistence(timeout: 5))
         selectRigStyle("Ink illustration", in: app)
         XCTAssertTrue(app.staticTexts["INK"].exists)
         selectRigStyle("Cel shaded", in: app)
