@@ -1,5 +1,20 @@
 import SwiftUI
 
+extension View {
+    func bfLedgerList() -> some View {
+        listStyle(.plain)
+            .listRowSpacing(0)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
+    }
+
+    func bfLedgerListRow(inset: CGFloat = BFSpacing.pageHorizontal) -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
 // MARK: - Ledger row primitives
 // Rules, not cards. A mono gutter, one yellow field per screen, floating glass chrome.
 

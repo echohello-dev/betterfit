@@ -58,7 +58,10 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(tabBar.waitForExistence(timeout: 5))
 
         for (title, marker) in tabMarkers {
-            tabBar.buttons[title].tap()
+            let tab = tabBar.buttons[title]
+            if !tab.isSelected {
+                tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
 
             // Wait for the tab's content so the negative check is meaningful.
             XCTAssertTrue(

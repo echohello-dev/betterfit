@@ -6,7 +6,9 @@ import SwiftUI
 /// A sheet for adding a new exercise to a workout
 struct AddExerciseSheet: View {
     @Environment(\.colorScheme) var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
     let theme: AppTheme
+    var isReplacing = false
     let onAdd: (PlannedExercise) -> Void
 
     @State private var searchText = ""
@@ -30,7 +32,7 @@ struct AddExerciseSheet: View {
                     }
                 }
             }
-            .navigationTitle(selectedExercise == nil ? "Add Exercise" : "Configure")
+            .navigationTitle(selectedExercise == nil ? actionTitle : "Configure exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -70,51 +72,16 @@ struct AddExerciseSheet: View {
                 selectedExercise = exercise
             }
         } label: {
-            HStack(spacing: 12) {
-                // Category icon
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: gradientColors(for: exercise.category),
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 44, height: 44)
-
-                    Image(systemName: categoryIcon(for: exercise.category))
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(exercise.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(exercise.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                }
-
-                Spacer()
-
+            BFLedgerRow(
+                systemImage: categoryIcon(for: exercise.category),
+                title: exercise.name,
+                meta: exercise.subtitle
+            ) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
-                    .fill(BFColors.surface(for: colorScheme))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
-                            .stroke(BFColors.border(for: colorScheme), lineWidth: 1)
-                    }
-            }
-            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .listRowBackground(Color.clear)
@@ -150,21 +117,15 @@ struct AddExerciseSheet: View {
                     VStack(spacing: 24) {
                         // Exercise header
                         VStack(spacing: 8) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: gradientColors(for: exercise.category),
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .frame(width: 72, height: 72)
-
-                                Image(systemName: categoryIcon(for: exercise.category))
-                                    .font(.system(size: 28, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
+                            Image(systemName: categoryIcon(for: exercise.category))
+                                .font(.system(size: 28, weight: .semibold))
+                                .foregroundStyle(BFColors.accentText(for: colorScheme))
+                                .frame(width: 64, height: 64)
+                                .background {
+                                    RoundedRectangle(cornerRadius: BFRadius.card)
+                                        .fill(BFColors.surfaceRaised(for: colorScheme))
+                                }
+                                .accessibilityHidden(true)
 
                             Text(exercise.name)
                                 .font(.title2.weight(.bold))
@@ -193,7 +154,7 @@ struct AddExerciseSheet: View {
             } label: {
                 HStack {
                     Image(systemName: "plus.circle.fill")
-                    Text("Add Exercise")
+                    Text(actionTitle)
                 }
             }
             .buttonStyle(.bfPrimary)
@@ -274,11 +235,11 @@ struct AddExerciseSheet: View {
 
     private var weightSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Target Weight (optional)")
+            Text("Target weight (\(weightUnitRaw), optional)")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
 
-            TextField("e.g., 135 lbs", text: $targetWeight)
+            TextField("0", text: $targetWeight)
                 .font(.title3.weight(.semibold))
                 .keyboardType(.numbersAndPunctuation)
                 .padding()
@@ -318,7 +279,7 @@ struct AddExerciseSheet: View {
             category: category,
             sets: sets,
             reps: reps,
-            targetWeight: targetWeight.isEmpty ? nil : targetWeight,
+            targetWeight: targetWeight.isEmpty ? nil : "\(targetWeight) \(weightUnitRaw)",
             muscleGroups: [exercise.category.rawValue]
         )
 
@@ -328,6 +289,10 @@ struct AddExerciseSheet: View {
 
     // MARK: - Helpers
 
+    private var actionTitle: String {
+        isReplacing ? "Swap exercise" : "Add exercise"
+    }
+
     private func filteredExercises(for category: ExerciseTemplateCategory) -> [ExerciseTemplate] {
         let exercises = ExerciseTemplate.templates(for: category)
         if searchText.isEmpty {
@@ -336,17 +301,6 @@ struct AddExerciseSheet: View {
         return exercises.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
                 || $0.subtitle.localizedCaseInsensitiveContains(searchText)
-        }
-    }
-
-    private func gradientColors(for category: ExerciseTemplateCategory) -> [Color] {
-        switch category {
-        case .chest: return [.blue, .cyan]
-        case .back: return [.purple, .pink]
-        case .shoulders: return [.orange, .yellow]
-        case .arms: return [.teal, .green]
-        case .legs: return [.orange, .red]
-        case .core: return [.yellow, .orange]
         }
     }
 

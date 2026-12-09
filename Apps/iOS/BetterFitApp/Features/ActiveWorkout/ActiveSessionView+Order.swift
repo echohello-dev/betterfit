@@ -17,16 +17,6 @@ extension ActiveSessionView {
         betterFit?.updateActiveWorkout(updatedWorkout)
     }
 
-    func moveExercises(from source: IndexSet, to destination: Int) {
-        ensureOrderSeeded()
-        let currentID = current?.id
-        orderedIDs.move(fromOffsets: source, toOffset: destination)
-        persistOrder()
-        if let currentID, let newIdx = orderedIDs.firstIndex(of: currentID) {
-            exerciseIndex = newIdx
-        }
-    }
-
     func moveExercise(from: Int, to: Int) {
         ensureOrderSeeded()
         guard exercises.indices.contains(from),
@@ -89,31 +79,23 @@ extension ActiveSessionView {
 
     // MARK: - Session order section
 
-    var sessionOrderSection: some View {
-        let list = exercises
-        let incomplete = list.filter { loggedCount(for: $0) < setCount(for: $0) }.count
-        return VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(
-                label: "Session",
-                trailing: editMode.isEditing ? "Drag to reorder" : "\(incomplete) left · tap any"
-            )
+    @ViewBuilder
+    func sessionOrderSection(onEditSets: @escaping (Int) -> Void) -> some View {
+        let incomplete = exercises.filter { loggedCount(for: $0) < setCount(for: $0) }.count
+        BFSectionRule(label: "Session", trailing: "\(incomplete) left · Swipe to edit")
+            .bfLedgerListRow()
+            .id("session-exercises")
 
-            if editMode.isEditing {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, we in
-                    sessionOrderRow(we: we, index: index, showsDrag: true)
-                }
-            } else {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, we in
-                    sessionOrderRow(we: we, index: index, showsDrag: false)
-                }
-            }
-
-            BFAddRow { showAddExercise = true }
+        ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
+            sessionOrderRow(we: exercise, index: index) { onEditSets(index) }
+                .bfLedgerListRow()
         }
-        .padding(.horizontal, BFSpacing.pageHorizontal)
+
+        BFAddRow { showAddExercise = true }
+            .bfLedgerListRow()
     }
 
-    func sessionOrderRow(we: WorkoutExercise, index: Int, showsDrag: Bool) -> some View {
+    private func sessionOrderRow(we: WorkoutExercise, index: Int, onEditSets: @escaping () -> Void) -> some View {
         let done = loggedCount(for: we)
         let total = setCount(for: we)
         let isCurrent = index == exerciseIndex
@@ -155,7 +137,7 @@ extension ActiveSessionView {
                 Text(
                     done >= total
                         ? "Done · \(total) sets"
-                        : "\(done)/\(total) · \(BFFormat.trimmed(pair.load)) kg × \(pair.reps)"
+                        : "\(done)/\(total) · \(displayLoad(pair.load)) \(weightUnit.rawValue) × \(pair.reps)"
                 )
                 .font(BFTypography.footnote)
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
@@ -163,7 +145,7 @@ extension ActiveSessionView {
 
             Spacer(minLength: 0)
 
-            sessionOrderTrailing(index: index, isCurrent: isCurrent, showsDrag: showsDrag, done: done, total: total)
+            sessionOrderTrailing(isCurrent: isCurrent, done: done, total: total)
         }
         .padding(.vertical, 12)
         .opacity(done >= total && !isCurrent ? 0.55 : 1)
@@ -182,45 +164,38 @@ extension ActiveSessionView {
         }
         .contentShape(Rectangle())
 
-        return Group {
-            if showsDrag {
-                row
-            } else {
-                Button { jumpTo(index) } label: { row }
-                    .buttonStyle(.plain)
+        return Button { jumpTo(index) } label: { row }
+            .buttonStyle(.plain)
+            .accessibilityLabel(we.exercise.name)
+            .accessibilityValue("\(done) of \(total) sets logged")
+            .accessibilityIdentifier("session-exercise-\(index)")
+            .swipeActions(edge: .leading) {
+                Button(action: onEditSets) {
+                    Label("Edit sets", systemImage: "pencil")
+                }
+                .tint(BFColors.textSecondary(for: .light))
             }
-        }
-        .contextMenu {
-            sessionOrderContextMenu(we: we, index: index, isCurrent: isCurrent)
-        }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if done == 0 {
+                    Button(role: .destructive) { removeExercise(we) } label: {
+                        Label("Remove exercise", systemImage: "trash")
+                    }
+                    .tint(BFColors.surfaceRaised(for: .dark))
+                    Button {
+                        replacementID = we.id
+                        showAddExercise = true
+                    } label: {
+                        Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .tint(BFColors.textSecondary(for: .light))
+                }
+            }
+            .contextMenu { sessionOrderContextMenu(we: we, index: index, isCurrent: isCurrent) }
     }
 
-    // MARK: - Session order row parts
-
     @ViewBuilder
-    private func sessionOrderTrailing(index: Int, isCurrent: Bool, showsDrag: Bool, done: Int, total: Int) -> some View {
-        if showsDrag {
-            HStack(spacing: 4) {
-                Button {
-                    moveExercise(from: index, to: index - 1)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 32, height: 32)
-                }
-                .disabled(index == 0)
-                Button {
-                    moveExercise(from: index, to: index + 1)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 32, height: 32)
-                }
-                .disabled(index >= exercises.count - 1)
-            }
-            .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-            .buttonStyle(.plain)
-        } else if done >= total {
+    private func sessionOrderTrailing(isCurrent: Bool, done: Int, total: Int) -> some View {
+        if done >= total {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(BFColors.accentText(for: colorScheme))
         } else if isCurrent {

@@ -8,6 +8,7 @@ import SwiftUI
 struct WorkoutPlanDay: Identifiable, Equatable {
     let id: UUID
     let date: Date
+    var name: String?
     var workoutType: WorkoutType?
     var exercises: [PlannedExercise]
     var isRest: Bool
@@ -17,12 +18,14 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         id: UUID = UUID(),
         date: Date,
         workoutType: WorkoutType? = nil,
+        name: String? = nil,
         exercises: [PlannedExercise] = [],
         isRest: Bool = false,
         isCompleted: Bool = false
     ) {
         self.id = id
         self.date = date
+        self.name = name
         self.workoutType = workoutType
         self.exercises = exercises
         self.isRest = isRest
@@ -52,7 +55,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
 
     /// Convert the plan day to a Workout for starting/executing
     func toWorkout() -> Workout {
-        let workoutName = workoutType.map { "\($0.rawValue) Day" } ?? "Today's workout"
+        let workoutName = name ?? workoutType.map { "\($0.rawValue) Day" } ?? "Today's workout"
         let workoutExercises = exercises.map { $0.toWorkoutExercise() }
         return Workout(
             name: workoutName,
@@ -139,9 +142,7 @@ final class WorkoutPlanManager {
                 splitPattern[weekdayIndex]
             }
             let isRest = workoutType == nil
-            let exercises = workoutType.map { type in
-                trainingSetup?.exercises(for: type, equipment: equipment) ?? generateExercises(for: type)
-            } ?? []
+            let exercises = workoutType.map { self.exercises(for: $0, equipment: equipment) } ?? []
 
             planDays[date] = WorkoutPlanDay(
                 date: date,
@@ -228,6 +229,7 @@ final class WorkoutPlanManager {
             id: copy.id,
             date: startOfDay,
             workoutType: copy.workoutType,
+            name: copy.name,
             exercises: copy.exercises,
             isRest: copy.isRest,
             isCompleted: copy.isCompleted
@@ -293,37 +295,11 @@ final class WorkoutPlanManager {
         }
     }
 
-    /// Set the selected workout for today (when user swipes to a different suggested workout)
-    func setSelectedWorkoutForToday(_ workout: Workout) {
-        let today = calendar.startOfDay(for: Date.now)
-
-        // Determine workout type from name
-        let workoutType = inferWorkoutType(from: workout.name)
-
-        // Update or create today's plan
-        planDays[today] = WorkoutPlanDay(
-            id: planDays[today]?.id ?? UUID(),
-            date: today,
-            workoutType: workoutType,
-            exercises: workout.toPlannedExercises(),
-            isRest: false,
-            isCompleted: planDays[today]?.isCompleted ?? false
-        )
-    }
-
-    private func inferWorkoutType(from name: String) -> WorkoutType? {
-        let lowercased = name.lowercased()
-        if lowercased.contains("push") { return .push }
-        if lowercased.contains("pull") { return .pull }
-        if lowercased.contains("leg") { return .legs }
-        if lowercased.contains("upper") { return .upper }
-        if lowercased.contains("lower") { return .lower }
-        if lowercased.contains("full") { return .fullBody }
-        if lowercased.contains("cardio") || lowercased.contains("run") { return .cardio }
-        return nil
-    }
-
     // MARK: - Exercise Generation
+
+    func exercises(for type: WorkoutType, equipment: Set<Equipment> = GymProfileStore().load().availableEquipment) -> [PlannedExercise] {
+        trainingSetup?.exercises(for: type, equipment: equipment) ?? generateExercises(for: type)
+    }
 
     private func generateExercises(for workoutType: WorkoutType) -> [PlannedExercise] {
         switch workoutType {

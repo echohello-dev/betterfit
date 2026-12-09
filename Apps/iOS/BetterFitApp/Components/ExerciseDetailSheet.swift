@@ -48,7 +48,11 @@ struct ExerciseDetailSheet: View {
         self.onReplace = onReplace
         self.onSuperset = onSuperset
         self.onUpdate = onUpdate
-        _setRows = State(initialValue: exercise.resolvedSets())
+        let preference = UserDefaults.standard.string(forKey: WeightUnitSetting.storageKey)
+        let unit = preference.flatMap(WeightUnitSetting.init(rawValue:)) ?? .lbs
+        _setRows = State(initialValue: exercise.resolvedSets().map {
+            PlannedSet(load: unit.convert($0.load, from: exercise.plannedWeightUnit), reps: $0.reps)
+        })
     }
 
     private var currentUnit: WeightUnitSetting {
@@ -59,21 +63,16 @@ struct ExerciseDetailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    DemoVideoPlayer(
-                        url: DemoVideoLibrary.videoURL(for: exercise.displayName),
-                        height: 200,
-                        fallbackGradient: gradientColors
-                    )
-                    .overlay(alignment: .topTrailing) {
-                        Text("AUTO-PLAY")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(BFColors.surfaceRaised(for: colorScheme)))
-                            .padding(12)
-                    }
-
                     exerciseHeader
+                    if let videoURL = DemoVideoLibrary.videoURL(for: exercise.displayName) {
+                        DisclosureGroup("Exercise form") {
+                            DemoVideoPlayer(
+                                url: videoURL,
+                                height: 180,
+                                fallbackGradient: [BFColors.surfaceRaised(for: colorScheme), BFColors.surface(for: colorScheme)]
+                            )
+                        }
+                    }
                     quickActionButtons
                     Divider().padding(.vertical, 4)
                     setsEditor
@@ -156,7 +155,7 @@ struct ExerciseDetailSheet: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(BFColors.textTertiary(for: colorScheme))
                         .frame(width: 24, alignment: .leading)
-                    Text("KG")
+                    Text(currentUnit.rawValue.uppercased())
                         .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                     Text("REPS")
@@ -204,7 +203,7 @@ struct ExerciseDetailSheet: View {
                     .onChange(of: focusedRow) { _, new in
                         if new != .load(index) { commitLoad(index) }
                     }
-                Text("kg")
+                Text(currentUnit.rawValue)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(BFColors.textTertiary(for: colorScheme))
             }
@@ -225,6 +224,7 @@ struct ExerciseDetailSheet: View {
             // REPS field
             HStack(spacing: 2) {
                 TextField("0", text: repsDraftBinding(for: index, fallback: row.reps))
+                    .accessibilityIdentifier("planned-set-reps-\(index)")
                     .keyboardType(.numberPad)
                     .font(.system(size: 17, weight: .bold).monospacedDigit())
                     .foregroundStyle(BFColors.textPrimary(for: colorScheme))
@@ -255,7 +255,7 @@ struct ExerciseDetailSheet: View {
 
             // Remove row button
             Button {
-                setRows.remove(at: index)
+                removeSet(at: index)
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 22))
@@ -263,6 +263,7 @@ struct ExerciseDetailSheet: View {
             }
             .buttonStyle(.plain)
             .frame(width: 28)
+            .disabled(setRows.count <= 1)
             .accessibilityLabel("Remove set \(index + 1)")
         }
         .padding(.horizontal, 12)
@@ -282,14 +283,19 @@ struct ExerciseDetailSheet: View {
     }
 
     private func removeSet() {
-        guard setRows.count > 1 else { return }
-        setRows.removeLast()
+        removeSet(at: setRows.count - 1)
     }
 
-    private func convertAllLoads(from: WeightUnitSetting, to: WeightUnitSetting) {
-        for index in setRows.indices {
-            setRows[index].load = to.convert(setRows[index].load, from: from)
+    private func removeSet(at index: Int) {
+        guard setRows.count > 1 else { return }
+        for row in setRows.indices {
+            commitLoad(row)
+            commitReps(row)
         }
+        focusedRow = nil
+        rowLoadDraft.removeAll()
+        rowRepsDraft.removeAll()
+        setRows.remove(at: index)
     }
 
     private func loadDraftBinding(for index: Int, fallback: Double) -> Binding<String> {
@@ -307,10 +313,9 @@ struct ExerciseDetailSheet: View {
     }
 
     private func commitLoad(_ index: Int) {
-        guard setRows.indices.contains(index) else { return }
-        let raw = rowLoadDraft[index] ?? ""
+        guard setRows.indices.contains(index), let raw = rowLoadDraft[index] else { return }
         let cleaned = raw.replacingOccurrences(of: ",", with: ".").filter { $0.isNumber || $0 == "." }
-        guard !cleaned.isEmpty, cleaned != ".", let value = Double(cleaned), value > 0 else {
+        guard let value = Double(cleaned), value.isFinite, value > 0 else {
             setRows[index].load = 0
             rowLoadDraft[index] = ""
             return
@@ -320,8 +325,7 @@ struct ExerciseDetailSheet: View {
     }
 
     private func commitReps(_ index: Int) {
-        guard setRows.indices.contains(index) else { return }
-        let raw = rowRepsDraft[index] ?? ""
+        guard setRows.indices.contains(index), let raw = rowRepsDraft[index] else { return }
         let digits = raw.filter { $0.isNumber }
         let value = Int(digits.prefix(4)) ?? setRows[index].reps
         let stored = max(1, value)
@@ -341,7 +345,7 @@ struct ExerciseDetailSheet: View {
         // Flush all in-progress drafts so nothing is lost on dismiss.
         for index in 0..<setRows.count { commitLoad(index); commitReps(index) }
         let reps = setRows.first?.reps ?? exercise.repsValue
-        let weight = setRows.first?.load ?? exercise.weightValue
+        let weight = setRows.first(where: { $0.load > 0 })?.load ?? 0
         let updated = PlannedExercise(
             id: exercise.id,
             name: exercise.name,
@@ -350,7 +354,8 @@ struct ExerciseDetailSheet: View {
             reps: "\(max(1, reps))",
             targetWeight: weight > 0 ? "\(formatWeight(weight)) \(currentUnit.rawValue)" : nil,
             individualSets: setRows,
-            muscleGroups: exercise.muscleGroups
+            muscleGroups: exercise.muscleGroups,
+            equipmentRequired: exercise.equipmentRequired
         )
         onUpdate(updated)
         dismiss()

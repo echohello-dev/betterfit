@@ -10,17 +10,19 @@ extension ActiveSessionView {
 
     // MARK: - Sets section
 
-    func setsSection(_ we: WorkoutExercise) -> some View {
-        let total = setCount(for: we)
-        let done = loggedCount(for: we)
-        return VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(label: "This exercise", trailing: "\(done) of \(total) logged")
-            ForEach(0..<total, id: \.self) { setIdx in
-                setRow(we: we, index: setIdx)
-            }
-            BFAddRow(label: "Add a set") { addSet(to: we) }
+    @ViewBuilder
+    func setsSection(_ exercise: WorkoutExercise) -> some View {
+        let total = setCount(for: exercise)
+        let done = loggedCount(for: exercise)
+        BFSectionRule(label: "This exercise", trailing: "\(done) of \(total) logged")
+            .bfLedgerListRow()
+            .id("session-sets")
+        ForEach(0..<total, id: \.self) { index in
+            setRow(we: exercise, index: index)
+                .bfLedgerListRow()
         }
-        .padding(.horizontal, BFSpacing.pageHorizontal)
+        BFAddRow(label: "Add a set") { addSet(to: exercise) }
+            .bfLedgerListRow()
     }
 
     func setRow(we: WorkoutExercise, index: Int) -> some View {
@@ -29,12 +31,7 @@ extension ActiveSessionView {
         return HStack(spacing: 10) {
             Button {
                 if !logged {
-                    commitAllDrafts(we: we)
-                    setIndex = index
-                    let pair = setValues(for: we, index: index)
-                    weight = pair.load
-                    reps = pair.reps
-                    syncDraftsFromModel(we: we)
+                    selectSet(we: we, index: index)
                 }
             } label: {
                 Text(String(format: "%02d", index + 1))
@@ -48,13 +45,14 @@ extension ActiveSessionView {
             }
             .buttonStyle(.plain)
 
-            // Editable kg
+            // Editable weight
             setInputField(
                 text: setLoadDraft(we: we, index: index),
-                unit: "kg",
+                unit: weightUnit.rawValue,
                 focus: .setLoad(index),
                 keyboard: .decimalPad,
                 enabled: !logged,
+                identifier: "session-set-load-\(index)",
                 onCommit: { commitSetLoad(we: we, index: index) }
             )
 
@@ -69,6 +67,7 @@ extension ActiveSessionView {
                 focus: .setReps(index),
                 keyboard: .numberPad,
                 enabled: !logged,
+                identifier: "session-set-reps-\(index)",
                 onCommit: { commitSetReps(we: we, index: index) }
             )
 
@@ -107,22 +106,40 @@ extension ActiveSessionView {
                     .offset(x: -BFSpacing.pageHorizontal)
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if logged {
-                // Swipe right → uncheck / clear this set
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session-set-\(index)")
+        .swipeActions(edge: .leading) {
+            if !logged {
                 Button {
-                    unmarkSet(we: we, index: index)
+                    selectSet(we: we, index: index)
+                    focusedField = .setLoad(index)
                 } label: {
-                    Label("Untick", systemImage: "arrow.uturn.backward")
+                    Label("Edit set", systemImage: "pencil")
                 }
-                .tint(BFColors.yellowDeep)
+                .tint(BFColors.textSecondary(for: .light))
             }
-            // Swipe right → delete the set entirely
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            setTrailingActions(we: we, index: index, logged: logged)
+        }
+    }
+
+    @ViewBuilder
+    private func setTrailingActions(we: WorkoutExercise, index: Int, logged: Bool) -> some View {
+        if logged {
+            Button {
+                unmarkSet(we: we, index: index)
+            } label: {
+                Label("Unlog set", systemImage: "arrow.uturn.backward")
+            }
+            .tint(BFColors.textSecondary(for: .light))
+        } else if setCount(for: we) > 1 {
             Button(role: .destructive) {
                 removeSet(we: we, index: index)
             } label: {
-                Label("Remove", systemImage: "trash")
+                Label("Remove set", systemImage: "trash")
             }
+            .tint(BFColors.surfaceRaised(for: .dark))
         }
     }
 
@@ -132,10 +149,12 @@ extension ActiveSessionView {
         focus: FieldFocus,
         keyboard: UIKeyboardType,
         enabled: Bool,
+        identifier: String,
         onCommit: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 4) {
             TextField("0", text: text)
+                .accessibilityIdentifier(identifier)
                 .keyboardType(keyboard)
                 .font(BFTypography.setValue)
                 .foregroundStyle(
@@ -147,8 +166,8 @@ extension ActiveSessionView {
                 .disabled(!enabled)
                 .focused($focusedField, equals: focus)
                 .onSubmit(onCommit)
-                .onChange(of: focusedField) { _, newValue in
-                    if newValue != focus { onCommit() }
+                .onChange(of: focusedField) { oldValue, _ in
+                    if oldValue == focus { onCommit() }
                 }
             if let unit {
                 Text(unit)
@@ -176,6 +195,12 @@ extension ActiveSessionView {
 
     // MARK: - Set editing
 
+    private func selectSet(we: WorkoutExercise, index: Int) {
+        commitFocusedField()
+        setIndex = index
+        loadDefaults(for: we)
+    }
+
     func loadDefaults(for we: WorkoutExercise) {
         let pair = setValues(for: we, index: setIndex)
         weight = pair.load
@@ -183,9 +208,7 @@ extension ActiveSessionView {
         syncDraftsFromModel(we: we)
     }
 
-    /// Update set at `index`. Copies values forward to remaining unlogged sets.
-    /// Logged sets are never changed.
-    func updateSet(we: WorkoutExercise, index: Int, load: Double, reps: Int) {
+    func updateSet(we: WorkoutExercise, index: Int, load: Double, reps: Int, includeFollowing: Bool = false) {
         guard !isSetCompleted(we: we, index: index) else { return }
 
         let safeLoad = load
@@ -198,13 +221,13 @@ extension ActiveSessionView {
             overrides.append(prev)
         }
 
-        // This set + every remaining unlogged set.
-        for setIdx in index..<overrides.count where !isSetCompleted(we: we, index: setIdx) {
+        let end = includeFollowing ? overrides.count : index + 1
+        for setIdx in index..<end where !isSetCompleted(we: we, index: setIdx) {
             overrides[setIdx] = (safeLoad, safeReps)
         }
         setOverrides[we.id] = overrides
 
-        if index == setIndex {
+        if (index..<end).contains(setIndex), !isSetCompleted(we: we, index: setIndex) {
             weight = safeLoad
             self.reps = safeReps
         }
@@ -214,33 +237,13 @@ extension ActiveSessionView {
     /// Complete (log) a specific set via the row play button.
     func completeSet(we: WorkoutExercise, index: Int) {
         guard !isSetCompleted(we: we, index: index) else { return }
-        commitAllDrafts(we: we)
+        commitFocusedField()
 
         let pair = setValues(for: we, index: index)
-        var load = pair.load
-        var repsVal = max(1, pair.reps)
-        if let raw = draftLoad[draftKey(we: we, index: index, kind: "load")],
-           let parsed = parseLoad(raw, fallback: nil)
-        {
-            load = parsed
-        }
-        if let raw = draftReps[draftKey(we: we, index: index, kind: "reps")],
-           let parsed = parseReps(raw, fallback: nil)
-        {
-            repsVal = parsed
-        }
-
-        // Don't allow logging a zeroed-out weight if we have a better known value.
-        if load <= 0 {
-            let fallback = defaultSets(for: we).first(where: { $0.load > 0 })?.load ?? weight
-            load = fallback > 0 ? fallback : load
-        }
-
-        updateSet(we: we, index: index, load: load, reps: repsVal)
         setIndex = index
-        weight = load
-        reps = repsVal
-        markSetCompleted(we: we, index: index, load: load, reps: repsVal)
+        weight = pair.load
+        reps = pair.reps
+        markSetCompleted(we: we, index: index, load: pair.load, reps: pair.reps)
     }
 
     func bumpSet(we: WorkoutExercise, loadDelta: Double, repsDelta: Int) {
@@ -257,7 +260,7 @@ extension ActiveSessionView {
     }
 
     func markSetCompleted(we: WorkoutExercise, index: Int, load: Double, reps: Int) {
-        var done = completedSetIndexes[we.id] ?? []
+        var done = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         done.insert(index)
         completedSetIndexes[we.id] = done
 
@@ -303,7 +306,7 @@ extension ActiveSessionView {
 
     /// Clear (untick) a completed set without removing it from the list.
     func unmarkSet(we: WorkoutExercise, index: Int) {
-        var done = completedSetIndexes[we.id] ?? []
+        var done = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         done.remove(index)
         completedSetIndexes[we.id] = done
 
@@ -326,15 +329,17 @@ extension ActiveSessionView {
 
     /// Remove the set entirely from this exercise.
     func removeSet(we: WorkoutExercise, index: Int) {
-        var done = completedSetIndexes[we.id] ?? []
-        done.remove(index)
-        completedSetIndexes[we.id] = done
+        guard setCount(for: we) > 1, !isSetCompleted(we: we, index: index) else { return }
+        commitFocusedField()
+        focusedField = nil
 
         var overrides = setOverrides[we.id] ?? defaultSets(for: we)
-        if overrides.indices.contains(index) {
-            overrides.remove(at: index)
-            setOverrides[we.id] = overrides
-        }
+        guard overrides.indices.contains(index) else { return }
+        overrides.remove(at: index)
+        setOverrides[we.id] = overrides
+
+        let logged = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
+        completedSetIndexes[we.id] = Set(logged.map { $0 > index ? $0 - 1 : $0 })
 
         if var updatedWorkout = workout, let idx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
             if updatedWorkout.exercises[idx].sets.indices.contains(index) {
@@ -344,14 +349,11 @@ extension ActiveSessionView {
         }
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-
-        if let current = exercises.firstIndex(where: { $0.id == we.id }) {
-            exerciseIndex = current
-            let next = min(index, max(0, setCount(for: we) - 1))
-            setIndex = next
-            loadDefaults(for: we)
-        }
-        syncDraftsFromModel(we: we)
+        let next = min(setIndex > index ? setIndex - 1 : setIndex, overrides.count - 1)
+        setIndex = (next..<overrides.count).first(where: { !isSetCompleted(we: we, index: $0) })
+            ?? overrides.indices.first(where: { !isSetCompleted(we: we, index: $0) })
+            ?? overrides.count
+        loadDefaults(for: we)
     }
 
     func addSet(to we: WorkoutExercise) {
@@ -367,7 +369,7 @@ extension ActiveSessionView {
     func applyCurrentToAll(_ we: WorkoutExercise) {
         // Only unlogged sets from the current set onward.
         let start = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) }) ?? setIndex
-        updateSet(we: we, index: min(start, setIndex), load: weight, reps: reps)
+        updateSet(we: we, index: start, load: weight, reps: reps, includeFollowing: true)
     }
 }
 

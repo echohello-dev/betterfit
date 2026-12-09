@@ -95,7 +95,7 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
     /// instead of expanding from `sets × reps` at `targetWeight`.
     var individualSets: [PlannedSet]?
     let muscleGroups: [String]
-    var equipmentRequired: Equipment = .barbell
+    let equipmentRequired: Equipment
 
     init(
         id: UUID = UUID(),
@@ -104,6 +104,7 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
         sets: Int,
         reps: String,
         targetWeight: String? = nil,
+        individualSets: [PlannedSet]? = nil,
         muscleGroups: [String] = [],
         equipmentRequired: Equipment = .barbell
     ) {
@@ -113,29 +114,9 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
         self.sets = sets
         self.reps = reps
         self.targetWeight = targetWeight
-        self.muscleGroups = muscleGroups
-        self.equipmentRequired = equipmentRequired
-        self.individualSets = nil
-    }
-
-    init(
-        id: UUID = UUID(),
-        name: String,
-        category: ExerciseCategory = .push,
-        sets: Int,
-        reps: String,
-        targetWeight: String? = nil,
-        individualSets: [PlannedSet]?,
-        muscleGroups: [String] = []
-    ) {
-        self.id = id
-        self.name = name
-        self.category = category
-        self.sets = sets
-        self.reps = reps
-        self.targetWeight = targetWeight
         self.individualSets = individualSets
         self.muscleGroups = muscleGroups
+        self.equipmentRequired = equipmentRequired
     }
 
     /// Numeric weight parsed from `targetWeight` (e.g. "185 lbs" → 185).
@@ -146,6 +127,10 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
                 .components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
                 .joined() ?? ""
         ) ?? 0
+    }
+
+    var plannedWeightUnit: WeightUnitSetting {
+        targetWeight?.lowercased().hasSuffix("lbs") == true ? .lbs : .kg
     }
 
     /// Primary reps number from `reps` (e.g. "6-8" → 6, "10" → 10).
@@ -174,7 +159,13 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
 
     var displayName: String { name }
     var displayCategory: ExerciseCategory { category }
-    var displaySetsInfo: String { "\(sets) sets × \(reps)" }
+    var displaySetsInfo: String {
+        if let individualSets, let low = individualSets.map(\.reps).min(),
+            let high = individualSets.map(\.reps).max(), low != high {
+            return "\(individualSets.count) sets · \(low)–\(high) reps"
+        }
+        return "\(sets) sets × \(reps)"
+    }
     var displayWeight: String? { targetWeight }
     var displayMuscleGroups: [String] { muscleGroups }
     var isCompleted: Bool { false }  // Planned exercises are never completed
@@ -204,12 +195,9 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
 
     /// Convert to a WorkoutExercise for starting a workout
     func toWorkoutExercise() -> WorkoutExercise {
-        let repsValue = max(1, repsValue == 0 ? 8 : repsValue)
-        let weightValue = weightValue > 0 ? weightValue : 0
-
         // Map ExerciseCategory to MuscleGroup
         let muscleGroupsMapped: [MuscleGroup] = muscleGroups.compactMap { groupName in
-            MuscleGroup(rawValue: groupName) ?? MuscleGroup.abs  // fallback
+            MuscleGroup(rawValue: groupName.lowercased())
         }
 
         let exercise = Exercise(
@@ -218,11 +206,11 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
             muscleGroups: muscleGroupsMapped.isEmpty ? [.abs] : muscleGroupsMapped
         )
 
-        let exerciseSets = (0..<sets).map { _ in
-            ExerciseSet(reps: repsValue, weight: weightValue)
+        let exerciseSets = resolvedSets().map { set in
+            ExerciseSet(reps: set.reps, weight: WeightUnitSetting.kg.convert(set.load, from: plannedWeightUnit))
         }
 
-        return WorkoutExercise(exercise: exercise, sets: exerciseSets)
+        return WorkoutExercise(id: id, exercise: exercise, sets: exerciseSets)
     }
 }
 
@@ -277,8 +265,11 @@ extension Workout {
                 category: Self.categorize(workoutExercise.exercise),
                 sets: max(1, workoutExercise.sets.count),
                 reps: workoutExercise.sets.first.map { "\($0.reps)" } ?? "10",
-                targetWeight: workoutExercise.sets.first?.weight.map { "\(Int($0)) lbs" },
-                muscleGroups: workoutExercise.exercise.muscleGroups.map { Self.prettify($0) }
+                targetWeight: workoutExercise.sets.compactMap(\.weight).first(where: { $0 > 0 })
+                    .map { "\($0) kg" },
+                individualSets: workoutExercise.sets.map { PlannedSet(load: $0.weight ?? 0, reps: $0.reps) },
+                muscleGroups: workoutExercise.exercise.muscleGroups.map { Self.prettify($0) },
+                equipmentRequired: workoutExercise.exercise.equipmentRequired
             )
         }
     }

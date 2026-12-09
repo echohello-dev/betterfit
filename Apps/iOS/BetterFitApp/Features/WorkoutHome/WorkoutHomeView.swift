@@ -8,6 +8,7 @@ import SwiftUI
 
 struct WorkoutHomeView: View {
     @Environment(\.colorScheme) var colorScheme
+    @ObservedObject var supersets = BFSupersetStore.shared
 
     let betterFit: BetterFit
     let theme: AppTheme
@@ -15,9 +16,11 @@ struct WorkoutHomeView: View {
     let planManager: WorkoutPlanManager?
     let isGuest: Bool
     let user: AuthenticatedUser?
+    let hasActiveWorkout: Bool
     let demoModeOverride: Bool?
     var onSearch: () -> Void = {}
     var onProfile: () -> Void = {}
+    var onStartWorkout: () -> Void = {}
 
     @State var exercises: [PlannedExercise] = []
     @State var sessionName = "Pull Day"
@@ -30,18 +33,6 @@ struct WorkoutHomeView: View {
     @State var workoutPreview: WorkoutPreview?
     /// When set, the add-exercise sheet swaps this exercise in place (Replace flow).
     @State var replaceTargetId: UUID?
-    /// Collapses the large title into a compact search nav when the user scrolls.
-    @State var isScrolled = false
-    /// Draft text for plan-mode weight/reps editing.
-    @State var draftWeight: [UUID: String] = [:]
-    @State var draftReps: [UUID: String] = [:]
-    @FocusState var focusedPlanField: PlanField?
-
-    enum PlanField: Hashable {
-        case weight(UUID)
-        case reps(UUID)
-    }
-
     #if DEBUG
         @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = true
     #else
@@ -55,9 +46,11 @@ struct WorkoutHomeView: View {
         planManager: WorkoutPlanManager? = nil,
         isGuest: Bool = false,
         user: AuthenticatedUser? = nil,
+        hasActiveWorkout: Bool = false,
         demoMode: Bool? = nil,
         onSearch: @escaping () -> Void = {},
-        onProfile: @escaping () -> Void = {}
+        onProfile: @escaping () -> Void = {},
+        onStartWorkout: @escaping () -> Void = {}
     ) {
         self.betterFit = betterFit
         self.theme = theme
@@ -65,9 +58,11 @@ struct WorkoutHomeView: View {
         self.planManager = planManager
         self.isGuest = isGuest
         self.user = user
+        self.hasActiveWorkout = hasActiveWorkout
         self.demoModeOverride = demoMode
         self.onSearch = onSearch
         self.onProfile = onProfile
+        self.onStartWorkout = onStartWorkout
     }
 
     // MARK: - Derived
@@ -122,52 +117,30 @@ struct WorkoutHomeView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // Anchor used to detect scroll past the large title.
-                Color.clear
-                    .frame(height: 0)
-                    .id("plan-scroll-top")
-
-                header
-                quickActions
-                    .padding(.top, 14)
-                    .padding(.bottom, 4)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    workList
-                    // Hide alternate-session picker while a workout is in progress.
-                    if betterFit.getActiveWorkout() == nil {
-                        otherSessions
-                    }
-                }
-                .padding(.horizontal, BFSpacing.pageHorizontal)
+        List {
+            header.bfLedgerListRow(inset: 0)
+            quickActions
+                .padding(.top, 14)
+                .padding(.bottom, 4)
+                .bfLedgerListRow(inset: 0)
+            workList
+            if !hasActiveWorkout {
+                otherSessions.bfLedgerListRow()
             }
         }
-        .modifier(PlanScrollCollapseModifier(isScrolled: $isScrolled))
+        .bfLedgerList()
         .bfBackground(theme: theme)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    commitFocusedPlanField()
-                    focusedPlanField = nil
-                }
-                .fontWeight(.semibold)
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) {
             topBar
         }
         .onAppear(perform: loadPlan)
-        .sheet(isPresented: $showAddExercise) {
-            AddExerciseSheet(theme: theme) { planned in
-                if let targetId = replaceTargetId,
-                   let targetIndex = exercises.firstIndex(where: { $0.id == targetId })
-                {
+        .sheet(isPresented: $showAddExercise, onDismiss: { replaceTargetId = nil }) {
+            AddExerciseSheet(theme: theme, isReplacing: replaceTargetId != nil) { planned in
+                if let targetId = replaceTargetId {
+                    guard let targetIndex = exercises.firstIndex(where: { $0.id == targetId }) else { return }
+                    BFSupersetStore.shared.unlink(targetId)
                     exercises[targetIndex] = planned
-                    replaceTargetId = nil
                 } else {
                     exercises.append(planned)
                 }
@@ -181,19 +154,20 @@ struct WorkoutHomeView: View {
             }
                 .presentationDetents([.large])
         }
-        .sheet(item: $selectedExercise) { exercise in
+        .sheet(item: $selectedExercise, onDismiss: {
+            if replaceTargetId != nil { showAddExercise = true }
+        }) { exercise in
             ExerciseDetailSheet(
                 exercise: exercise,
                 theme: theme,
                 onDelete: {
-                    exercises.removeAll { $0.id == exercise.id }
-                    persistExercises()
+                    remove(exercise)
                     selectedExercise = nil
                 },
                 onReplace: {
                     // Swap this exercise in place via the add-exercise picker.
                     replaceTargetId = exercise.id
-                    showAddExercise = true
+                    selectedExercise = nil
                 },
                 onSuperset: {
                     // Pair with the next row (or the previous one at the end),
@@ -218,68 +192,12 @@ struct WorkoutHomeView: View {
             WorkoutPreviewScreen(
                 theme: theme,
                 workout: preview,
-                onAdopt: {
-                    adoptSession(named: preview.name)
-                    if preview.name != sessionName {
-                        // If we not a different plan, keep current exercises.
-                    }
-                    exercises = preview.exercises
-                    sessionName = preview.name
-                    persistExercises()
-                },
-                onStart: {
-                    adoptSession(named: preview.name)
-                    exercises = preview.exercises
-                    sessionName = preview.name
-                    persistExercises()
-                }
+                onAdopt: { replaceWorkoutPreview(preview) },
+                onStart: { startPreview(preview) }
             )
         }
     }
 }
-// MARK: - Scroll collapse (search nav)
-
-private struct PlanScrollCollapseModifier: ViewModifier {
-    @Binding var isScrolled: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top > 28
-            } action: { _, scrolled in
-                guard scrolled != isScrolled else { return }
-                withAnimation(.snappy(duration: 0.22)) {
-                    isScrolled = scrolled
-                }
-            }
-        } else {
-            content.background {
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: PlanScrollOffsetKey.self,
-                        value: -geo.frame(in: .named("plan-scroll")).minY
-                    )
-                }
-            }
-            .coordinateSpace(name: "plan-scroll")
-            .onPreferenceChange(PlanScrollOffsetKey.self) { offset in
-                let scrolled = offset > 28
-                guard scrolled != isScrolled else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isScrolled = scrolled
-                }
-            }
-        }
-    }
-}
-
-private struct PlanScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 #Preview {
     NavigationStack {
         WorkoutHomeView(betterFit: BetterFit(), theme: .defaultTheme, demoMode: true)

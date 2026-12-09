@@ -15,162 +15,18 @@ extension Notification.Name {
 extension WorkoutHomeView {
     func pairSuperset(currentIndex: Int, withIndex nextIndex: Int) {
         guard nextIndex < exercises.count, currentIndex >= 0 else { return }
-        // Group both into a single workout. We use a UUID shared between the two rows.
-        let group = exercises[currentIndex].id
-        // Assign same supersetGroup via a side-channel via the session-model approach:
-        // in this codebase we mark via `BFSupersetStore.shared`.
         BFSupersetStore.shared.link(exercises[currentIndex].id, exercises[nextIndex].id)
     }
 
-    func removePlanExercise(_ exercise: PlannedExercise) {
-        exercises.removeAll { $0.id == exercise.id }
-        persistExercises()
-    }
-
-    func planInput(
-        label: String,
-        text: Binding<String>,
-        focus: PlanField,
-        keyboard: UIKeyboardType,
-        onCommit: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 4) {
-            TextField("—", text: text)
-                .keyboardType(keyboard)
-                .font(BFTypography.setValue)
-                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                .multilineTextAlignment(.trailing)
-                .frame(minWidth: 56)
-                .focused($focusedPlanField, equals: focus)
-                .onSubmit(onCommit)
-                .onChange(of: focusedPlanField) { _, newValue in
-                    // Only commit on focus-loss if the user actually typed a
-                    // draft. The displayed value may be a model fallback, so
-                    // checking the draft directly avoids wiping stored kg.
-                    guard newValue != focus else { return }
-                    if hasDraft(for: focus) { onCommit() }
-                }
-            Text(label)
-                .font(BFTypography.captionEmphasis)
-                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
-                .fill(BFColors.surfaceRaised(for: colorScheme))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
-                .stroke(
-                    focusedPlanField == focus ? BFColors.accent : BFColors.border(for: colorScheme),
-                    lineWidth: focusedPlanField == focus ? 1.5 : 1
-                )
-        }
-    }
-
-    func hasDraft(for focus: PlanField) -> Bool {
-        switch focus {
-        case .weight(let id): return draftWeight[id] != nil
-        case .reps(let id): return draftReps[id] != nil
-        }
-    }
-
-    func weightDraft(for exercise: PlannedExercise) -> Binding<String> {
-        Binding(
-            get: {
-                if let cached = draftWeight[exercise.id] { return cached }
-                return exercise.weightValue > 0 ? BFFormat.trimmed(exercise.weightValue) : ""
-            },
-            set: { draftWeight[exercise.id] = $0 }
-        )
-    }
-
-    func repsDraft(for exercise: PlannedExercise) -> Binding<String> {
-        Binding(
-            get: {
-                if let cached = draftReps[exercise.id] { return cached }
-                return exercise.repsValue > 0 ? "\(exercise.repsValue)" : exercise.reps
-            },
-            set: { draftReps[exercise.id] = $0 }
-        )
-    }
-
-    func commitFocusedPlanField() {
-        switch focusedPlanField {
-        case .weight(let id):
-            commitWeight(id)
-        case .reps(let id):
-            commitReps(id)
-        case nil:
-            break
-        }
-    }
-
-    func commitWeight(_ id: UUID) {
-        guard let exerciseIndex = exercises.firstIndex(where: { $0.id == id }) else { return }
-        let raw = draftWeight[id] ?? ""
-        let cleaned = raw.replacingOccurrences(of: ",", with: ".").filter { $0.isNumber || $0 == "." }
-        // Empty string clears the target weight (no zero placeholder).
-        guard !cleaned.isEmpty, cleaned != ".", let value = Double(cleaned), value > 0 else {
-            // Either empty or 0 — treat as "not set" and clear both draft + store.
-            exercises[exerciseIndex].targetWeight = nil
-            draftWeight[id] = ""
-            persistExercises()
-            return
-        }
-        exercises[exerciseIndex].targetWeight = "\(BFFormat.trimmed(value)) kg"
-        draftWeight[id] = BFFormat.trimmed(value)
-        persistExercises()
-    }
-
-    func commitReps(_ id: UUID) {
-        guard let exerciseIndex = exercises.firstIndex(where: { $0.id == id }) else { return }
-        let raw = draftReps[id] ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
-            // Revert to the stored value rather than guessing.
-            draftReps[id] = "\(exercises[exerciseIndex].repsValue)"
-            return
-        }
-        // Accept only the first whole number — drop ranges like "8-10".
-        let digits = trimmed.filter { $0.isNumber }
-        let value = Int(digits.prefix(4)) ?? exercises[exerciseIndex].repsValue
-        let stored = "\(max(1, value))"
-        exercises[exerciseIndex].reps = stored
-        draftReps[id] = stored
-        persistExercises()
-    }
-
-    /// Exercise → SF Symbol for the work-list thumbnail tile.
-    /// Name heuristics first (same convention as the historical `thumbIcon`),
-    /// falling back to the shared `ExerciseCategory.icon` mapping.
-    func thumbIcon(for exercise: PlannedExercise) -> String {
-        let name = exercise.name.lowercased()
-        if name.contains("run") || name.contains("treadmill") { return "figure.run" }
-        if name.contains("bench") || name.contains("press") { return "dumbbell.fill" }
-        if name.contains("row") { return "figure.strengthtraining.traditional" }
-        if name.contains("yoga") { return "figure.yoga" }
-        return exercise.category.icon
-    }
-
-    func meta(for exercise: PlannedExercise, index: Int, focus: Bool) -> String {
-        var parts: [String] = []
-        if focus { parts.append("Focus exercise") }
-        if let first = exercise.muscleGroups.first {
-            parts.append(first.capitalized)
-        } else {
-            parts.append(exercise.category.rawValue.capitalized)
-        }
-        return parts.joined(separator: " · ")
+    func startPreview(_ preview: WorkoutPreview) {
+        replaceWorkoutPreview(preview)
+        onStartWorkout()
     }
 
     func replaceWorkoutPreview(_ preview: WorkoutPreview) {
         exercises = preview.exercises
         sessionName = preview.name
-        if let type = workoutTypeMatching(preview.name) {
-            workoutType = type
-        }
+        workoutType = workoutTypeMatching(preview.name)
         persistExercises()
     }
 
@@ -227,7 +83,7 @@ extension WorkoutHomeView {
         if let plan = todayPlan, !plan.isRest, !plan.exercises.isEmpty {
             exercises = plan.exercises
             workoutType = plan.workoutType
-            sessionName = plan.workoutType.map { "\($0.rawValue) Day" } ?? "Today's session"
+            sessionName = plan.name ?? plan.workoutType.map { "\($0.rawValue) Day" } ?? "Today's session"
         } else if let plan = todayPlan, planManager?.usesTrainingSetup == true {
             exercises = []
             workoutType = plan.workoutType
@@ -257,7 +113,8 @@ extension WorkoutHomeView {
             WorkoutPlanDay(
                 id: existing?.id ?? UUID(),
                 date: date,
-                workoutType: workoutType ?? existing?.workoutType ?? .fullBody,
+                workoutType: workoutType,
+                name: sessionName,
                 exercises: exercises,
                 isRest: exercises.isEmpty,
                 isCompleted: existing?.isCompleted ?? false
@@ -267,14 +124,19 @@ extension WorkoutHomeView {
 
     func remove(_ exercise: PlannedExercise) {
         exercises.removeAll { $0.id == exercise.id }
+        BFSupersetStore.shared.unlink(exercise.id)
         persistExercises()
     }
 
-    func moveToTop(_ exercise: PlannedExercise) {
-        guard let exerciseIndex = exercises.firstIndex(where: { $0.id == exercise.id }), exerciseIndex > 0 else { return }
-        let item = exercises.remove(at: exerciseIndex)
-        exercises.insert(item, at: 0)
+    func moveExercise(from index: Int, to destination: Int) {
+        guard exercises.indices.contains(index), exercises.indices.contains(destination) else { return }
+        exercises.swapAt(index, destination)
         persistExercises()
+    }
+
+    func replaceExercise(_ exercise: PlannedExercise) {
+        replaceTargetId = exercise.id
+        showAddExercise = true
     }
 
     func cycleSession() {
@@ -287,30 +149,7 @@ extension WorkoutHomeView {
         }
         workoutType = next
         sessionName = "\(next.rawValue) Day"
-        if let manager = planManager {
-            exercises = manager.getTodayPlan()?.exercises ?? Self.demoFor(next)
-        } else {
-            exercises = Self.demoFor(next)
-        }
-        if exercises.isEmpty { exercises = Self.demoFor(next) }
-        persistExercises()
-    }
-
-    func adoptSession(named name: String) {
-        sessionName = name
-        if name.localizedCaseInsensitiveContains("leg") {
-            workoutType = .legs
-            exercises = Self.demoFor(.legs)
-        } else if name.localizedCaseInsensitiveContains("push") {
-            workoutType = .push
-            exercises = Self.demoFor(.push)
-        } else if name.localizedCaseInsensitiveContains("condition") {
-            workoutType = .cardio
-            exercises = Self.demoFor(.cardio)
-        } else {
-            workoutType = .pull
-            exercises = Self.demoPullDay
-        }
+        exercises = planManager?.exercises(for: next) ?? Self.demoFor(next)
         persistExercises()
     }
 
@@ -318,15 +157,8 @@ extension WorkoutHomeView {
         let history = betterFit.getWorkoutHistory().sorted { $0.date > $1.date }
         guard let last = history.first else { return }
         sessionName = last.name
-        exercises = last.exercises.map { we in
-            PlannedExercise(
-                name: we.exercise.name,
-                sets: max(we.sets.count, 3),
-                reps: "\(we.sets.first?.reps ?? 8)",
-                targetWeight: we.sets.first?.weight.map { "\(Int($0)) kg" },
-                muscleGroups: we.exercise.muscleGroups.map(\.rawValue)
-            )
-        }
+        workoutType = workoutTypeMatching(last.name)
+        exercises = last.toPlannedExercises()
         persistExercises()
     }
 

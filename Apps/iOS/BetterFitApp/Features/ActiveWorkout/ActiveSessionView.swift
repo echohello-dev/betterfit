@@ -9,6 +9,7 @@ import SwiftUI
 struct ActiveSessionView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
 
     let betterFit: BetterFit?
     var theme: AppTheme = .defaultTheme
@@ -18,6 +19,7 @@ struct ActiveSessionView: View {
     var onFinishedSummary: ((WorkoutSummaryData) -> Void)? = nil
     /// When true, rendered inside the Workout tab (no modal chrome expectations).
     var embeddedInTab = false
+    var isVisible = true
 
     @State var exerciseIndex = 0
     @State var setIndex = 0
@@ -38,16 +40,12 @@ struct ActiveSessionView: View {
     @State var draftLoad: [String: String] = [:]
     @State var draftReps: [String: String] = [:]
     @FocusState var focusedField: FieldFocus?
-    @State var resting = false
-    @State var remaining = 90
+    @State var restDeadline: Date?
     @State var preferredRest = 90
     @State var startedAt = Date()
-    @State var tick = false
-    @State var timer: Timer?
-    @State var restTimer: Timer?
     @State var showFinish = false
     @State var showAddExercise = false
-    @State var editMode: EditMode = .inactive
+    @State var replacementID: UUID?
 
     enum FieldFocus: Hashable {
         case headerLoad
@@ -57,6 +55,7 @@ struct ActiveSessionView: View {
     }
 
     var workout: Workout? { betterFit?.getActiveWorkout() }
+    var weightUnit: WeightUnitSetting { WeightUnitSetting(rawValue: weightUnitRaw) ?? .lbs }
 
     /// Exercises in the user's working order.
     var exercises: [WorkoutExercise] {
@@ -91,12 +90,6 @@ struct ActiveSessionView: View {
         return "Superset \(pos + 1)/\(members.count)"
     }
 
-    var elapsedLabel: String {
-        _ = tick
-        let secs = Int(Date().timeIntervalSince(startedAt))
-        return String(format: "%02d:%02d", secs / 60, secs % 60)
-    }
-
     // MARK: - View
 
     var body: some View {
@@ -106,33 +99,56 @@ struct ActiveSessionView: View {
             VStack(spacing: 0) {
                 topBar
                 if let current {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            exerciseHeader(current)
-                            if resting {
-                                restBar
+                    ScrollViewReader { proxy in
+                        List {
+                            exerciseHeader(current).bfLedgerListRow(inset: 0)
+                            if let restDeadline {
+                                restBar(until: restDeadline).bfLedgerListRow(inset: 0)
                             }
-                            quickActions(current)
+                            quickActions(current) {
+                                proxy.scrollTo("session-exercises", anchor: .top)
+                            }
+                            .bfLedgerListRow(inset: 0)
                             setsSection(current)
-                            sessionOrderSection
+                            sessionOrderSection { index in
+                                jumpTo(index)
+                                proxy.scrollTo("session-sets", anchor: .top)
+                            }
                             finishButton
+                                .padding(.bottom, BFSpacing.xxl)
+                                .bfLedgerListRow(inset: 0)
                         }
-                        .padding(.bottom, 140)
+                        .bfLedgerList()
                     }
                 } else {
                     emptyState
                 }
             }
 
-            if current != nil {
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if current != nil && focusedField == nil {
                 dock
             }
         }
         .onAppear(perform: bootstrap)
-        .onDisappear {
-            timer?.invalidate()
-            restTimer?.invalidate()
+        .onChange(of: isVisible) { _, visible in
+            if !visible {
+                commitFocusedField()
+                focusedField = nil
+                stopRest()
+            }
         }
+        .task(id: restDeadline) {
+            guard let deadline = restDeadline else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            } catch {
+                return
+            }
+            if restDeadline == deadline { stopRest() }
+        }
+        .onDisappear(perform: stopRest)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -147,8 +163,8 @@ struct ActiveSessionView: View {
             Button("Finish & save") { finish() }
             Button("Keep training", role: .cancel) {}
         }
-        .sheet(isPresented: $showAddExercise) {
-            AddExerciseSheet(theme: theme) { planned in
+        .sheet(isPresented: $showAddExercise, onDismiss: { replacementID = nil }) {
+            AddExerciseSheet(theme: theme, isReplacing: replacementID != nil) { planned in
                 addExercise(planned)
             }
             .presentationDetents([.medium, .large])

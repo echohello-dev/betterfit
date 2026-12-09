@@ -44,7 +44,6 @@ struct RootTabView: View {
     @State private var selectedTab: AppTab = .workout
     @State private var showActiveWorkout = false
     @State private var activeWorkoutId: UUID?
-    @State private var isWorkoutPaused = false
     @State private var showStopConfirmation = false
     @State private var showActiveSession = false
     @State private var showSearch = false
@@ -173,20 +172,12 @@ struct RootTabView: View {
     private var activeWorkoutControls: some View {
         HStack(spacing: 10) {
             BFDockPrimaryButton(
-                title: isWorkoutPaused ? "Resume" : "Pause",
-                systemImage: isWorkoutPaused ? "play.fill" : "pause.fill",
+                title: "Resume workout",
+                systemImage: "play.fill",
                 standalone: false,
-                quiet: dockIsQuiet
-            ) {
-                if isWorkoutPaused {
-                    togglePause()
-                } else {
-                    betterFit.pauseWorkout()
-                    isWorkoutPaused = true
-                    showActiveSession = true
-                }
-            }
-            .accessibilityLabel(isWorkoutPaused ? "Resume workout" : "Pause workout")
+                quiet: dockIsQuiet,
+                action: startOrResumeWorkout
+            )
 
             Button {
                 showStopConfirmation = true
@@ -217,20 +208,6 @@ struct RootTabView: View {
 
     // MARK: - Workout actions
 
-    private func togglePause() {
-        if isWorkoutPaused {
-            betterFit.resumeWorkout()
-            isWorkoutPaused = false
-        } else {
-            betterFit.pauseWorkout()
-            isWorkoutPaused = true
-        }
-        NotificationCenter.default.post(
-            name: isWorkoutPaused ? .workoutPaused : .workoutResumed,
-            object: activeWorkoutId
-        )
-    }
-
     private func completeWorkout() {
         if let workout = betterFit.getActiveWorkout() {
             var completedWorkout = workout
@@ -239,14 +216,14 @@ struct RootTabView: View {
             betterFit.completeWorkout(completedWorkout)
         }
         activeWorkoutId = nil
-        isWorkoutPaused = false
+        showActiveSession = false
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
     }
 
     private func cancelWorkout() {
         betterFit.cancelWorkout()
         activeWorkoutId = nil
-        isWorkoutPaused = false
+        showActiveSession = false
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
     }
 
@@ -255,8 +232,8 @@ struct RootTabView: View {
 
         if hasActiveWorkout {
             // Resume — jump straight into the live session.
-            isWorkoutPaused = false
             betterFit.resumeWorkout()
+            NotificationCenter.default.post(name: .workoutResumed, object: activeWorkoutId)
             showActiveSession = true
             return
         }
@@ -271,10 +248,9 @@ struct RootTabView: View {
             workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date())
         }
 
-        planManager.setSelectedWorkoutForToday(workoutToStart)
+        workoutToStart.date = .now
         betterFit.startWorkout(workoutToStart)
         activeWorkoutId = workoutToStart.id
-        isWorkoutPaused = false
         NotificationCenter.default.post(name: .workoutStarted, object: workoutToStart.id)
         showActiveSession = true
     }
@@ -286,30 +262,7 @@ struct RootTabView: View {
         switch tab {
         case .workout:
             NavigationStack {
-                if hasActiveWorkout {
-                    // Active workout takes over the Workout tab.
-                    ActiveSessionView(
-                        betterFit: betterFit,
-                        theme: theme,
-                        onEnd: {
-                            completeWorkout()
-                            showActiveSession = false
-                        },
-                        onClose: {
-                            // Minimize back to Plan without ending the session.
-                            showActiveSession = false
-                            isWorkoutPaused = true
-                            betterFit.pauseWorkout()
-                        },
-                        onFinishedSummary: { data in
-                            summaryData = data
-                            showActiveSession = false
-                            showSummary = true
-                        },
-                        embeddedInTab: true
-                    )
-                    .navigationBarHidden(true)
-                } else {
+                ZStack {
                     WorkoutHomeView(
                         betterFit: betterFit,
                         theme: theme,
@@ -317,10 +270,40 @@ struct RootTabView: View {
                         planManager: planManager,
                         isGuest: isGuest,
                         user: user,
+                        hasActiveWorkout: hasActiveWorkout,
                         onSearch: { showSearch = true },
-                        onProfile: { showProfile = true }
+                        onProfile: { showProfile = true },
+                        onStartWorkout: startOrResumeWorkout
                     )
+                    .opacity(showActiveSession ? 0 : 1)
+                    .allowsHitTesting(!showActiveSession)
+                    .accessibilityHidden(showActiveSession)
+
+                    if hasActiveWorkout {
+                        ActiveSessionView(
+                            betterFit: betterFit,
+                            theme: theme,
+                            onEnd: completeWorkout,
+                            onClose: {
+                                showActiveSession = false
+                                if hasActiveWorkout {
+                                    betterFit.pauseWorkout()
+                                    NotificationCenter.default.post(name: .workoutPaused, object: activeWorkoutId)
+                                }
+                            },
+                            onFinishedSummary: { data in
+                                summaryData = data
+                                showSummary = true
+                            },
+                            embeddedInTab: true,
+                            isVisible: showActiveSession
+                        )
+                        .opacity(showActiveSession ? 1 : 0)
+                        .allowsHitTesting(showActiveSession)
+                        .accessibilityHidden(!showActiveSession)
+                    }
                 }
+                .toolbar(.hidden, for: .navigationBar)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !showActiveSession && !isKeyboardVisible {
