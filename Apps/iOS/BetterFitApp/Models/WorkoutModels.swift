@@ -95,6 +95,7 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
     /// instead of expanding from `sets × reps` at `targetWeight`.
     var individualSets: [PlannedSet]?
     let muscleGroups: [String]
+    var equipmentRequired: Equipment = .barbell
 
     init(
         id: UUID = UUID(),
@@ -103,7 +104,8 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
         sets: Int,
         reps: String,
         targetWeight: String? = nil,
-        muscleGroups: [String] = []
+        muscleGroups: [String] = [],
+        equipmentRequired: Equipment = .barbell
     ) {
         self.id = id
         self.name = name
@@ -112,6 +114,7 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
         self.reps = reps
         self.targetWeight = targetWeight
         self.muscleGroups = muscleGroups
+        self.equipmentRequired = equipmentRequired
         self.individualSets = nil
     }
 
@@ -211,7 +214,7 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
 
         let exercise = Exercise(
             name: name,
-            equipmentRequired: .barbell,  // Default, could be smarter
+            equipmentRequired: equipmentRequired,
             muscleGroups: muscleGroupsMapped.isEmpty ? [.abs] : muscleGroupsMapped
         )
 

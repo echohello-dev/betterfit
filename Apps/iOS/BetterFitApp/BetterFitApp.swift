@@ -15,14 +15,21 @@ struct BetterFitApp: App {
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     private let config: AppConfiguration
-    private let isUITesting: Bool
+    private let testOnboardingID: String?
+    private let setupDefaults: UserDefaults
     private let isDemoMode: Bool
     private let authRedirectURL = URL(string: "betterfit://auth/callback")!
 
     init() {
         // Check for UI testing and demo mode
         let args = ProcessInfo.processInfo.arguments
-        self.isUITesting = args.contains("UI_TESTING")
+        let testOnboardingID = args.contains("UI_TESTING")
+            ? ProcessInfo.processInfo.environment["BETTERFIT_UI_TEST_ONBOARDING_ID"] : nil
+        self.testOnboardingID = testOnboardingID
+        let setupDefaults = testOnboardingID.flatMap { UserDefaults(suiteName: "BetterFit.onboarding.\($0)") }
+            ?? .standard
+        self.setupDefaults = setupDefaults
+        _hasCompletedOnboarding = AppStorage(wrappedValue: false, "hasCompletedOnboarding", store: setupDefaults)
         self.isDemoMode = args.contains("DEMO_MODE") || args.contains("UI_TESTING")
         // Load application configuration from environment
         let config = AppConfiguration()
@@ -45,165 +52,63 @@ struct BetterFitApp: App {
             let appearance = AppearancePreference.fromStorage(storedAppearance)
 
             Group {
-                if isUITesting || isDemoMode {
-                    // Skip onboarding in UI tests and demo mode
-                    if let bf = betterFit {
+                if let betterFit {
+                    if (!isDemoMode || testOnboardingID != nil) && !hasCompletedOnboarding {
+                        OnboardingView(
+                            gym: GymProfileStore().load().active,
+                            unit: WeightUnitSetting(rawValue: setupDefaults.string(forKey: WeightUnitSetting.storageKey) ?? ""),
+                            onSignIn: config.isSupabaseConfigured && !authService.isAuthenticated
+                                ? { showSignIn = true } : nil,
+                            onFinish: finishOnboarding
+                        )
+                    } else {
                         RootTabView(
-                            betterFit: bf,
+                            betterFit: betterFit,
                             theme: theme,
-                            isGuest: true,
-                            user: nil,
-                            onShowSignIn: {},
-                            onLogout: nil,
+                            isGuest: authService.isGuest,
+                            user: authService.user,
+                            onShowSignIn: { if !isDemoMode { showSignIn = true } },
+                            onLogout: isDemoMode ? nil : signOut,
+                            trainingSetup: isDemoMode && testOnboardingID == nil ? nil : TrainingSetup.load(from: setupDefaults),
                             isSupabaseConfigured: config.isSupabaseConfigured,
                             showGuestBanner: $showConfigWarning
                         )
-                    } else {
-                        ProgressView()
-                    }
-                } else if !hasCompletedOnboarding {
-                    // Show sign in screen for onboarding (full screen)
-                    SignInView(
-                        theme: theme,
-                        onSignIn: { idToken, nonce in
-                            guard config.isSupabaseConfigured else {
-                                // Supabase not configured - ignore sign in attempt
-                                return
-                            }
-                            try await authService.signInWithApple(
-                                idToken: idToken, nonce: nonce)
-                            await migrateGuestDataIfNeeded()
-                            hasCompletedOnboarding = true
-                            showSignIn = false
-                        },
-                        onEmailSignIn: { email, password in
-                            guard config.isSupabaseConfigured else {
-                                // Supabase not configured - ignore sign in attempt
-                                return
-                            }
-                            try await authService.signInWithEmail(
-                                email: email, password: password)
-                            await migrateGuestDataIfNeeded()
-                            hasCompletedOnboarding = true
-                            showSignIn = false
-                        },
-                        onGoogleSignIn: {
-                            guard config.isSupabaseConfigured else {
-                                // Supabase not configured - ignore sign in attempt
-                                return
-                            }
-                            try await authService.signInWithGoogle(redirectTo: authRedirectURL)
-                        },
-                        onGuestMode: {
-                            authService.continueAsGuest()
-                            hasCompletedOnboarding = true
-                            showSignIn = false
-                            initializeBetterFitWithLocalPersistence()
-                        }
-                    )
-                    .safeAreaInset(edge: .bottom) {
-                        VStack(spacing: 12) {
-                            // Show configuration warning if present (above bottom area)
-                            if !config.warnings.isEmpty && showConfigWarning {
-                                configWarningBanner(
-                                    icon: "exclamationmark.circle.fill",
-                                    message: config.primaryWarning ?? "Configuration issue",
-                                    color: .orange,
-                                    theme: theme
-                                )
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 16)
-                    }
-                } else if let betterFit {
-                    // Show main app
-                    RootTabView(
-                        betterFit: betterFit, theme: theme, isGuest: authService.isGuest,
-                        user: authService.user,
-                        onShowSignIn: {
-                            showSignIn = true
-                        },
-                        onLogout: {
-                            Task {
-                                try? await authService.signOut()
-                                withAnimation {
-                                    self.betterFit = nil
-                                    hasCompletedOnboarding = false
-                                    showSignIn = true
-                                }
-                            }
-                        },
-                        isSupabaseConfigured: config.isSupabaseConfigured,
-                        showGuestBanner: $showConfigWarning
-                    )
-                    .tint(theme.accent)
-                    .preferredColorScheme(appearance.resolvedColorScheme)
-                    .sheet(isPresented: $showSignIn) {
-                        SignInView(
-                            theme: theme,
-                            onSignIn: { idToken, nonce in
-                                guard config.isSupabaseConfigured else { return }
-                                try await authService.signInWithApple(
-                                    idToken: idToken, nonce: nonce)
-                                await migrateGuestDataIfNeeded()
-                                showSignIn = false
-                            },
-                            onEmailSignIn: { email, password in
-                                guard config.isSupabaseConfigured else { return }
-                                try await authService.signInWithEmail(
-                                    email: email, password: password)
-                                await migrateGuestDataIfNeeded()
-                                showSignIn = false
-                            },
-                            onGoogleSignIn: {
-                                guard config.isSupabaseConfigured else { return }
-                                try await authService.signInWithGoogle(redirectTo: authRedirectURL)
-                            },
-                            onGuestMode: {
-                                authService.continueAsGuest()
-                                showSignIn = false
-                                initializeBetterFitWithLocalPersistence()
-                            },
-                            onDismiss: {
-                                showSignIn = false
-                            }
-                        )
-                        .presentationDragIndicator(.visible)
                     }
                 } else {
-                    // Loading state
-                    ZStack {
-                        ProgressView()
-                            .tint(theme.accent)
-                            .scaleEffect(1.5)
-                    }
-                    .bfBackground(theme: theme)
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .bfBackground(theme: theme)
                 }
             }
+            .tint(theme.accent)
+            .preferredColorScheme(appearance.resolvedColorScheme)
+            .sheet(isPresented: $showSignIn) {
+                SignInView(
+                    theme: theme,
+                    onSignIn: { idToken, nonce in
+                        try await authService.signInWithApple(idToken: idToken, nonce: nonce)
+                    },
+                    onEmailSignIn: { email, password in
+                        try await authService.signInWithEmail(email: email, password: password)
+                    },
+                    onGoogleSignIn: {
+                        try await authService.signInWithGoogle(redirectTo: authRedirectURL)
+                    },
+                    onGuestMode: { showSignIn = false },
+                    onDismiss: { showSignIn = false }
+                )
+                .presentationDragIndicator(.visible)
+            }
             .task {
-                // Enable demo mode for UI tests
-                if isUITesting || isDemoMode {
+                if isDemoMode || !config.isSupabaseConfigured {
                     authService.continueAsGuest()
                     initializeBetterFitWithLocalPersistence()
-                    hasCompletedOnboarding = true
-                    return
-                }
-
-                // If Supabase is not configured, default to guest mode
-                if !config.isSupabaseConfigured {
-                    authService.continueAsGuest()
-                    initializeBetterFitWithLocalPersistence()
-                    hasCompletedOnboarding = true
                 } else {
-                    // Initialize BetterFit based on auth state
                     if authService.isAuthenticated {
                         initializeBetterFitWithSupabasePersistence()
                     } else {
                         initializeBetterFitWithLocalPersistence()
                     }
-                    hasCompletedOnboarding = true
                     await authService.listenForSessionChanges()
                 }
             }
@@ -218,11 +123,12 @@ struct BetterFitApp: App {
                 }
             }
             .onChange(of: authService.isAuthenticated) { _, isAuthenticated in
-                if isAuthenticated && config.isSupabaseConfigured {
-                    Task {
-                        await migrateGuestDataIfNeeded()
-                        initializeBetterFitWithSupabasePersistence()
-                    }
+                guard isAuthenticated, config.isSupabaseConfigured else { return }
+                showSignIn = false
+                Task {
+                    await migrateGuestDataIfNeeded()
+                    guard authService.isAuthenticated else { return }
+                    initializeBetterFitWithSupabasePersistence()
                 }
             }
         }
@@ -306,68 +212,27 @@ struct BetterFitApp: App {
         }
     }
 
-    // MARK: - Configuration Warning Banner
+    // MARK: - Onboarding and account
 
-    @ViewBuilder
-    private func configWarningBanner(
-        icon: String,
-        message: String,
-        color: Color,
-        theme: AppTheme,
-        onSignIn: (() -> Void)? = nil
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-                .font(.body)
-
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.white)
-                .lineLimit(2)
-
-            Spacer(minLength: 0)
-
-            if let signIn = onSignIn {
-                Button {
-                    signIn()
-                } label: {
-                    Text("Sign In")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(color))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                withAnimation {
-                    showConfigWarning = false
-                }
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.white.opacity(0.6))
-                    .font(.body)
-            }
-            .buttonStyle(.plain)
+    private func finishOnboarding(setup: TrainingSetup, unit: WeightUnitSetting, gym: GymProfile?) {
+        setup.save(to: setupDefaults)
+        setupDefaults.set(unit.rawValue, forKey: WeightUnitSetting.storageKey)
+        if let gym {
+            let store = GymProfileStore()
+            var profiles = store.load()
+            profiles.rename(gym.id, to: gym.name)
+            profiles.setEquipment(gym.equipment, for: gym.id)
+            store.save(profiles)
+            betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .background {
-            shape
-                .fill(color.opacity(0.2))
-                .overlay { shape.stroke(color.opacity(0.3), lineWidth: 1) }
-                .shadow(
-                    color: Color.black.opacity(0.22),
-                    radius: 14,
-                    x: 0,
-                    y: 6
-                )
+        hasCompletedOnboarding = true
+    }
+
+    private func signOut() {
+        Task {
+            try? await authService.signOut()
+            guard !authService.isAuthenticated else { return }
+            initializeBetterFitWithLocalPersistence()
         }
     }
 }
