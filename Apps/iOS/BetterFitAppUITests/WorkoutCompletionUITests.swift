@@ -66,6 +66,35 @@ final class WorkoutCompletionUITests: XCTestCase {
         XCTAssertTrue(log.label.contains("Next exercise"))
     }
 
+    func testLoggingBeyondShorterSupersetKeepsLoggingAvailable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
+        app.launch()
+        defer { app.terminate() }
+
+        startLegsWorkout(in: app)
+        let exercise = app.staticTexts["session-exercise-name"]
+        XCTAssertTrue(exercise.waitForExistence(timeout: 5))
+        let firstExerciseName = exercise.label
+        let log = app.buttons["session-primary-action"]
+        app.buttons["Workout editing options"].tap()
+        app.buttons["Superset next"].tap()
+
+        // Legs A has four squat sets followed by three deadlift sets.
+        // Log the unmatched fourth squat set before any of the paired rounds.
+        let fourthSet = app.buttons["Complete set 4"]
+        scrollAboveFooter(fourthSet, footer: log, in: app)
+        fourthSet.tap()
+        XCTAssertTrue(app.staticTexts["1 of 4 logged"].waitForExistence(timeout: 5))
+
+        log.tap()
+        XCTAssertTrue(app.staticTexts["0 of 3 logged"].waitForExistence(timeout: 5))
+        XCTAssertNotEqual(exercise.label, firstExerciseName)
+        log.tap()
+        XCTAssertTrue(app.staticTexts["1 of 3 logged"].waitForExistence(timeout: 5))
+    }
+
     private func startLegsWorkout(in app: XCUIApplication) {
         let start = app.buttons.matching(NSPredicate(format: "label == %@", "Start Legs A")).firstMatch
         XCTAssertTrue(app.staticTexts["Plan"].waitForExistence(timeout: 10))

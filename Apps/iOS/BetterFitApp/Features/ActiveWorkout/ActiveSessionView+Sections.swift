@@ -71,6 +71,7 @@ extension ActiveSessionView {
                 .tracking(BFTypography.displayTracking)
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 .padding(.top, 8)
+                .accessibilityIdentifier("session-exercise-name")
 
             Text("Set \(currentSet) of \(total)")
                 .font(BFTypography.eyebrow)

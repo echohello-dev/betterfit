@@ -143,6 +143,7 @@ extension ActiveSessionView {
                 Label("Remove set", systemImage: "trash")
             }
             .tint(BFColors.surfaceRaised(for: .dark))
+            .accessibilityIdentifier("session-remove-set-\(index)")
         }
     }
 
@@ -301,7 +302,7 @@ extension ActiveSessionView {
         {
             let partner = exercises[partnerIdx]
             // Partner still needs this same set index.
-            if !isSetCompleted(we: partner, index: index) {
+            if index < setCount(for: partner), !isSetCompleted(we: partner, index: index) {
                 session.exerciseIndex = partnerIdx
                 session.setIndex = index
                 loadDefaults(for: partner)

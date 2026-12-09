@@ -5,9 +5,16 @@ included:
   - Sources
   - Tests
   - Apps
+  - scripts
   - Package.swift
 
 # Exclude build outputs and generated project artifacts.
 excluded:
   - .build
   - Apps/iOS/BetterFit.xcodeproj
+
+opt_in_rules:
+  - identical_operands
+  - contains_over_filter_is_empty
+
+identical_operands: error

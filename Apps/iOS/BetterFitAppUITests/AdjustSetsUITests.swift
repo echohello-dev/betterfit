@@ -86,6 +86,7 @@ final class AdjustSetsUITests: XCTestCase {
 
     func testExerciseDetailShowsSetControls() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
 
         openExerciseDetailSheet()
 
@@ -103,7 +104,7 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Add set"].exists)
         XCTAssertFalse(app.buttons["Swap exercise"].exists)
 
-        app.buttons["planned-exercise-options"].tap()
+        openExerciseOptions()
         let addSet = app.buttons["Add set"]
         XCTAssertTrue(addSet.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Remove set"].exists)
@@ -113,13 +114,12 @@ final class AdjustSetsUITests: XCTestCase {
         addSet.tap()
         app.buttons["Save"].tap()
 
-        let first = app.buttons["plan-exercise-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertTrue((first.value as? String)?.contains("5 sets") == true)
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount + 1)
     }
 
-    func testPlanSetSwipeRemovesOnlyTheSelectedSet() {
+    func testPlanSetSwipeRemovesOnlyTheSelectedSet() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
         openExerciseDetailSheet()
 
         let row = app.descendants(matching: .any)["planned-set-0"].firstMatch
@@ -131,9 +131,24 @@ final class AdjustSetsUITests: XCTestCase {
         remove.tap()
         app.buttons["Save"].tap()
 
-        let first = app.buttons["plan-exercise-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertTrue((first.value as? String)?.contains("3 sets") == true)
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount - 1)
+    }
+
+    func testCancellingExerciseEditorDiscardsAddedSet() throws {
+        navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
+        openExerciseDetailSheet()
+
+        openExerciseOptions()
+        let addSet = app.buttons["Add set"]
+        XCTAssertTrue(addSet.waitForExistence(timeout: 5))
+        addSet.tap()
+        let addedReps = app.textFields["planned-set-reps-\(initialCount)"]
+        for _ in 0..<4 where !addedReps.isHittable { app.swipeUp() }
+        XCTAssertTrue(addedReps.isHittable, "The added draft set should be present before cancelling")
+        app.buttons["Cancel"].tap()
+
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount)
     }
 
     func testEditedSetsCarryIntoSessionWithoutChangingLaterSets() throws {
@@ -224,18 +239,21 @@ final class AdjustSetsUITests: XCTestCase {
 
     func testRemovingEarlierSetKeepsLaterSetLogged() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
         app.buttons["Start workout"].tap()
         let second = app.buttons["Complete set 2"]
-        for _ in 0..<4 where !second.isHittable { app.swipeUp() }
-        XCTAssertTrue(second.isHittable)
+        scrollAboveLogButton(second)
         second.tap()
+        XCTAssertTrue(app.staticTexts["1 of \(initialCount) logged"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["session-set-reps-1"].isEnabled)
 
         let first = app.descendants(matching: .any)["session-set-0"].firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        scrollAboveLogButton(first)
         first.swipeLeft()
-        let remove = app.buttons["Remove set"]
+        let remove = app.buttons["session-remove-set-0"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
+        XCTAssertTrue(app.staticTexts["1 of \(initialCount - 1) logged"].waitForExistence(timeout: 5))
         let reps = app.textFields["session-set-reps-0"]
         XCTAssertTrue(reps.waitForExistence(timeout: 5))
         XCTAssertFalse(reps.isEnabled)
@@ -277,14 +295,16 @@ final class AdjustSetsUITests: XCTestCase {
             ).firstMatch.exists,
             "Weekly target rows should show their weekly progress")
     }
+}
 
-    // MARK: - Helper Methods
+// MARK: - Plan navigation helpers
 
-    private var exerciseDetailTitle: XCUIElement {
+private extension AdjustSetsUITests {
+    var exerciseDetailTitle: XCUIElement {
         app.descendants(matching: .any)["planned-exercise-title"].firstMatch
     }
 
-    private func navigateToPlan() {
+    func navigateToPlan() {
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5))
 
         // The plan lives on the Workout tab
@@ -297,7 +317,14 @@ final class AdjustSetsUITests: XCTestCase {
             "Workout tab should load today's plan")
     }
 
-    private func openExerciseDetailSheet() {
+    func firstPlannedSetCount() throws -> Int {
+        let first = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let summary = try XCTUnwrap(first.value as? String)
+        return try XCTUnwrap(summary.split(separator: " ").first.flatMap { Int($0) })
+    }
+
+    func openExerciseDetailSheet() {
         let focusRow = app.buttons["plan-exercise-0"]
         XCTAssertTrue(
             focusRow.waitForExistence(timeout: 5),
@@ -307,5 +334,23 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertTrue(
             exerciseDetailTitle.waitForExistence(timeout: 5),
             "Tapping an exercise row should open its detail sheet")
+    }
+
+    func openExerciseOptions() {
+        let options = app.buttons["planned-exercise-options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        // The fixed footer menu is already visible outside the list's scroll area.
+        options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    func scrollAboveLogButton(_ element: XCUIElement) {
+        let logButton = app.buttons["session-primary-action"]
+        XCTAssertTrue(logButton.waitForExistence(timeout: 5))
+        for _ in 0..<4 {
+            if element.isHittable && element.frame.midY < logButton.frame.minY { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+        XCTAssertLessThan(element.frame.midY, logButton.frame.minY)
     }
 }

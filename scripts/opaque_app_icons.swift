@@ -31,10 +31,10 @@ for file in files {
     let channels = alphaIndex == 0 ? [1, 2, 3] : [0, 1, 2]
     let straightAlpha = source.bitmapFormat.contains(.alphaNonpremultiplied)
     var composited = 0
-    for y in 0..<source.pixelsHigh {
-        for x in 0..<source.pixelsWide {
+    for rowIndex in 0..<source.pixelsHigh {
+        for columnIndex in 0..<source.pixelsWide {
             var pixel = [UInt](repeating: 0, count: 4)
-            source.getPixel(&pixel, atX: x, y: y)
+            source.getPixel(&pixel, atX: columnIndex, y: rowIndex)
             let alpha = pixel[alphaIndex]
             var rgb = channels.map { pixel[$0] }
             if alpha < 255 {
@@ -44,20 +44,20 @@ for file in files {
                     rgb[channel] = min(255, (foreground + background[channel] * (255 - alpha) + 127) / 255)
                 }
             }
-            result.setPixel(&rgb, atX: x, y: y)
+            result.setPixel(&rgb, atX: columnIndex, y: rowIndex)
         }
     }
     let encoded = result.representation(using: .png, properties: [:])!
     let verified = NSBitmapImageRep(data: encoded)!
     precondition(!verified.hasAlpha)
     // Check encoded pixels too: opaque artwork must survive the export byte-for-byte.
-    for y in 0..<source.pixelsHigh {
-        for x in 0..<source.pixelsWide {
+    for rowIndex in 0..<source.pixelsHigh {
+        for columnIndex in 0..<source.pixelsWide {
             var original = [UInt](repeating: 0, count: 4)
-            source.getPixel(&original, atX: x, y: y)
+            source.getPixel(&original, atX: columnIndex, y: rowIndex)
             if original[alphaIndex] == 255 {
                 var actual = [UInt](repeating: 0, count: 3)
-                verified.getPixel(&actual, atX: x, y: y)
+                verified.getPixel(&actual, atX: columnIndex, y: rowIndex)
                 precondition(actual == channels.map { original[$0] }, "Opaque artwork changed during export")
             }
         }
