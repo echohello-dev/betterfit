@@ -91,6 +91,7 @@ extension ActiveSessionView {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Complete set \(index + 1)")
+                .accessibilityIdentifier("session-complete-set-\(index)")
             }
         }
         .padding(.vertical, 12)

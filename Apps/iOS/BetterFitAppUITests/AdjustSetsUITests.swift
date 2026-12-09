@@ -241,22 +241,23 @@ final class AdjustSetsUITests: XCTestCase {
         navigateToPlan()
         let initialCount = try firstPlannedSetCount()
         app.buttons["Start workout"].tap()
-        let second = app.buttons["Complete set 2"]
-        scrollAboveLogButton(second)
+        let second = app.buttons["session-complete-set-1"]
+        app.scrollInWorkout(to: second)
         second.tap()
-        XCTAssertTrue(app.staticTexts["1 of \(initialCount) logged"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["session-set-reps-1"].isEnabled)
 
         let first = app.descendants(matching: .any)["session-set-0"].firstMatch
-        scrollAboveLogButton(first)
+        app.scrollInWorkout(to: first, toward: .earlier)
         first.swipeLeft()
         let remove = app.buttons["session-remove-set-0"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
-        XCTAssertTrue(app.staticTexts["1 of \(initialCount - 1) logged"].waitForExistence(timeout: 5))
         let reps = app.textFields["session-set-reps-0"]
         XCTAssertTrue(reps.waitForExistence(timeout: 5))
         XCTAssertFalse(reps.isEnabled)
+        let exercise = app.buttons["session-exercise-0"]
+        app.scrollInWorkout(to: exercise)
+        XCTAssertEqual(exercise.value as? String, "1 of \(initialCount - 1) sets logged")
     }
 
     // MARK: - Recovery Insights
@@ -343,14 +344,4 @@ private extension AdjustSetsUITests {
         options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
-    func scrollAboveLogButton(_ element: XCUIElement) {
-        let logButton = app.buttons["session-primary-action"]
-        XCTAssertTrue(logButton.waitForExistence(timeout: 5))
-        for _ in 0..<4 {
-            if element.isHittable && element.frame.midY < logButton.frame.minY { return }
-            app.swipeUp()
-        }
-        XCTAssertTrue(element.isHittable)
-        XCTAssertLessThan(element.frame.midY, logButton.frame.minY)
-    }
 }

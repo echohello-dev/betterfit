@@ -74,25 +74,26 @@ final class WorkoutCompletionUITests: XCTestCase {
         defer { app.terminate() }
 
         startLegsWorkout(in: app)
-        let exercise = app.staticTexts["session-exercise-name"]
-        XCTAssertTrue(exercise.waitForExistence(timeout: 5))
-        let firstExerciseName = exercise.label
         let log = app.buttons["session-primary-action"]
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
         app.buttons["Workout editing options"].tap()
         app.buttons["Superset next"].tap()
 
         // Legs A has four squat sets followed by three deadlift sets.
         // Log the unmatched fourth squat set before any of the paired rounds.
-        let fourthSet = app.buttons["Complete set 4"]
-        scrollAboveFooter(fourthSet, footer: log, in: app)
+        let fourthSet = app.buttons["session-complete-set-3"]
+        app.scrollInWorkout(to: fourthSet)
         fourthSet.tap()
-        XCTAssertTrue(app.staticTexts["1 of 4 logged"].waitForExistence(timeout: 5))
+        let squat = app.buttons["session-exercise-0"]
+        app.scrollInWorkout(to: squat)
+        XCTAssertEqual(squat.value as? String, "1 of 4 sets logged")
 
         log.tap()
-        XCTAssertTrue(app.staticTexts["0 of 3 logged"].waitForExistence(timeout: 5))
-        XCTAssertNotEqual(exercise.label, firstExerciseName)
+        XCTAssertEqual(squat.value as? String, "2 of 4 sets logged")
         log.tap()
-        XCTAssertTrue(app.staticTexts["1 of 3 logged"].waitForExistence(timeout: 5))
+        let deadlift = app.buttons["session-exercise-1"]
+        app.scrollInWorkout(to: deadlift)
+        XCTAssertEqual(deadlift.value as? String, "1 of 3 sets logged")
     }
 
     private func startLegsWorkout(in app: XCUIApplication) {

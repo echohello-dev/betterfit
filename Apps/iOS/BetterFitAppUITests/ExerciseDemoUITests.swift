@@ -19,10 +19,13 @@ final class ExerciseDemoUITests: XCTestCase {
         let adopt = app.buttons["Use plan"]
         XCTAssertTrue(adopt.waitForExistence(timeout: 5))
         adopt.tap()
+        XCTAssertTrue(adopt.waitForNonExistence(timeout: 5))
 
         let first = app.buttons["plan-exercise-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !first.isHittable { app.swipeDown() }
+        let start = app.buttons["Start workout"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let planTitle = app.staticTexts["Plan"].firstMatch
+        app.scrollForTap(first, below: planTitle.frame.maxY + 12, above: start.frame.minY, toward: .earlier)
         first.tap()
         XCTAssertTrue(app.buttons["exercise-rig-player"].waitForExistence(timeout: 5))
         selectRigStyle("Ink illustration", in: app)
@@ -31,7 +34,6 @@ final class ExerciseDemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["CEL SHADED"].exists)
         app.buttons["Cancel"].tap()
 
-        let start = app.buttons["Start workout"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
         let player = app.buttons["exercise-rig-player"]

@@ -111,6 +111,7 @@ struct ActiveSessionView: View {
                     Text(SessionPage.insights.rawValue).tag(SessionPage.insights)
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("session-page-picker")
                 .padding(.horizontal, BFSpacing.pageHorizontal)
                 .padding(.bottom, BFSpacing.md)
                 if page == .insights {
