@@ -214,6 +214,26 @@ struct PlannedExercise: Identifiable, ExerciseDisplayable {
     }
 }
 
+// MARK: - Exercise Catalogue
+
+extension ExerciseTemplate {
+    var workoutCategory: ExerciseCategory {
+        switch category {
+        case .chest, .shoulders: return .push
+        case .back: return .pull
+        case .arms: return muscleGroups.first == .triceps ? .push : .pull
+        case .legs: return .legs
+        case .core: return .core
+        case .cardio: return .cardio
+        case .compound: return .compound
+        }
+    }
+
+    var muscleGroupNames: [String] {
+        muscleGroups.map { $0.rawValue.capitalized }
+    }
+}
+
 // MARK: - WorkoutExercise Extension (from BetterFit package)
 
 extension WorkoutExercise: ExerciseDisplayable {

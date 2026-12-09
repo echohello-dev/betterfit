@@ -24,7 +24,7 @@ public struct Exercise: Identifiable, Codable, Equatable {
 }
 
 /// Equipment types for exercises
-public enum Equipment: String, Codable, CaseIterable {
+public enum Equipment: String, Codable, CaseIterable, Sendable {
     case barbell
     case dumbbell
     case kettlebell
@@ -58,7 +58,7 @@ public enum Equipment: String, Codable, CaseIterable {
 }
 
 /// Muscle groups targeted by exercises
-public enum MuscleGroup: String, Codable, CaseIterable {
+public enum MuscleGroup: String, Codable, CaseIterable, Sendable {
     case chest
     case back
     case shoulders

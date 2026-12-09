@@ -47,7 +47,7 @@ struct PlanView: View {
         .bfPageBackground()
         .navigationTitle("Plan")
         .sheet(isPresented: $showExercisePicker) {
-            ExercisePickerView(theme: theme) { exercises in
+            ExercisePickerView(theme: theme, usageByName: exerciseUsage) { exercises in
                 addExercises(exercises)
             }
             .presentationDetents([.large])
@@ -329,6 +329,12 @@ struct PlanView: View {
         map = betterFit.bodyMapManager.getRecoveryMap()
     }
 
+    private var exerciseUsage: [String: Int] {
+        betterFit.getWorkoutHistory().flatMap(\.exercises).reduce(into: [:]) { counts, entry in
+            counts[entry.exercise.name.lowercased(), default: 0] += 1
+        }
+    }
+
     private func addExercises(_ exercises: [SelectableExercise]) {
         guard let selectedDay = selectedPlanDay else { return }
         for exercise in exercises {
@@ -338,7 +344,8 @@ struct PlanView: View {
                 sets: 3,
                 reps: "8-12",
                 targetWeight: nil,
-                muscleGroups: exercise.muscleGroups
+                muscleGroups: exercise.muscleGroups,
+                equipmentRequired: exercise.template.equipmentRequired
             )
             planManager.addExercise(newExercise, to: selectedDay.date)
         }

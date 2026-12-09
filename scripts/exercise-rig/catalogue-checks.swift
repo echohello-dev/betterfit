@@ -10,13 +10,15 @@ let entries = try JSONDecoder().decode([ExerciseDemoEntry].self, from: Data(cont
 require(entries.count == 25, "Expected 25 authored movements")
 require(Set(entries.map(\.slug)).count == entries.count, "Duplicate movement slugs")
 let templates = ExerciseTemplate.allTemplates
-for exercise in templates {
-    require(ExerciseDemoCatalog.entry(for: exercise.name, in: entries) != nil, "Missing \(exercise.name)")
-}
+let coveredSlugs = Set(templates.compactMap { ExerciseDemoCatalog.entry(for: $0.name, in: entries)?.slug })
+require(coveredSlugs == Set(entries.map(\.slug)), "Every shipped rig must be reachable from the exercise catalogue")
 let incline = ExerciseDemoCatalog.entry(for: "Incline Dumbbell Press", in: entries)
 require(incline?.slug == ExerciseDemoCatalog.entry(for: "Dumbbell Incline Bench Press", in: entries)?.slug,
         "The incline press aliases must share one authored movement")
-for unsupported in ["Front Squat", "Bulgarian Split Squat", "Cable Curl", "Dumbbell Bench Press", "Reverse Curl"] {
+for unsupported in [
+    "Front Squat", "Goblet Squat", "Bodyweight Squat", "Bulgarian Split Squat",
+    "Cable Curl", "Dumbbell Bicep Curl", "Dumbbell Bench Press", "Reverse Curl"
+] {
     require(ExerciseDemoCatalog.entry(for: unsupported, in: entries) == nil, "Incorrect demo inherited by \(unsupported)")
 }
 require(ExerciseDemoCatalog.entry(for: "pull-up", in: entries)?.slug == "pull-up", "Punctuation alias mismatch")
@@ -39,5 +41,5 @@ for entry in entries {
                 "Missing generated video for \(entry.slug)")
     }
 }
-print("PASS: \(templates.count) workout templates, \(entries.count) exact-name movements, "
-    + "\(entries.count * 2) bundled rig loops and posters, and rejected incorrect variants")
+print("PASS: all \(coveredSlugs.count) rig movements are discoverable, "
+    + "with \(entries.count * 2) bundled loops and posters and no incorrect variant matches")

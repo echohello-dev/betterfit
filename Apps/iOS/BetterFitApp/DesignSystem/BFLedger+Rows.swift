@@ -160,6 +160,7 @@ struct BFAddRow: View {
                     .fill(BFColors.separator(for: scheme))
                     .frame(height: 1)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -49,9 +49,10 @@ struct AddExerciseSheet: View {
     // MARK: - Exercise List View
 
     private var exerciseListView: some View {
-        List {
+        let matches = ExerciseTemplate.search(searchText)
+        return List {
             ForEach(ExerciseTemplateCategory.allCases, id: \.self) { category in
-                let exercises = filteredExercises(for: category)
+                let exercises = matches.filter { $0.category == category }
                 if !exercises.isEmpty {
                     Section(header: Text(category.rawValue).foregroundStyle(BFColors.textSecondary(for: colorScheme))) {
                         ForEach(exercises) { exercise in
@@ -158,6 +159,7 @@ struct AddExerciseSheet: View {
                 }
             }
             .buttonStyle(.bfPrimary)
+            .accessibilityIdentifier("exercise-picker-confirm")
             .padding(.horizontal)
             .padding(.bottom)
         }
@@ -262,25 +264,14 @@ struct AddExerciseSheet: View {
     private func addExercise() {
         guard let exercise = selectedExercise else { return }
 
-        // Map template category to exercise category
-        let category: ExerciseCategory = {
-            switch exercise.category {
-            case .chest: return .push
-            case .back: return .pull
-            case .shoulders: return .push
-            case .arms: return .pull
-            case .legs: return .legs
-            case .core: return .core
-            }
-        }()
-
         let planned = PlannedExercise(
             name: exercise.name,
-            category: category,
+            category: exercise.workoutCategory,
             sets: sets,
             reps: reps,
             targetWeight: targetWeight.isEmpty ? nil : "\(targetWeight) \(weightUnitRaw)",
-            muscleGroups: [exercise.category.rawValue]
+            muscleGroups: exercise.muscleGroupNames,
+            equipmentRequired: exercise.equipmentRequired
         )
 
         onAdd(planned)
@@ -293,17 +284,6 @@ struct AddExerciseSheet: View {
         isReplacing ? "Swap exercise" : "Add exercise"
     }
 
-    private func filteredExercises(for category: ExerciseTemplateCategory) -> [ExerciseTemplate] {
-        let exercises = ExerciseTemplate.templates(for: category)
-        if searchText.isEmpty {
-            return exercises
-        }
-        return exercises.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
-                || $0.subtitle.localizedCaseInsensitiveContains(searchText)
-        }
-    }
-
     private func categoryIcon(for category: ExerciseTemplateCategory) -> String {
         switch category {
         case .chest: return "arrow.up"
@@ -312,6 +292,8 @@ struct AddExerciseSheet: View {
         case .arms: return "figure.strengthtraining.traditional"
         case .legs: return "figure.walk"
         case .core: return "circle.circle"
+        case .cardio: return "heart.circle"
+        case .compound: return "figure.strengthtraining.functional"
         }
     }
 }
