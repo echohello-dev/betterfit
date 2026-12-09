@@ -1,0 +1,183 @@
+[
+  {
+    "slug": "bench-press",
+    "names": [
+      "Bench Press",
+      "Barbell Bench Press"
+    ],
+    "generated": "bench-press"
+  },
+  {
+    "slug": "incline-dumbbell-press",
+    "names": [
+      "Incline Dumbbell Press",
+      "Dumbbell Incline Bench Press"
+    ]
+  },
+  {
+    "slug": "incline-dumbbell-fly",
+    "names": [
+      "Dumbbell Incline Fly",
+      "Incline Dumbbell Fly"
+    ]
+  },
+  {
+    "slug": "deadlift",
+    "names": [
+      "Deadlift",
+      "Conventional Deadlift"
+    ],
+    "generated": "deadlift"
+  },
+  {
+    "slug": "pull-up",
+    "names": [
+      "Pull Up",
+      "Pull-Up"
+    ]
+  },
+  {
+    "slug": "lat-pulldown",
+    "names": [
+      "Lat Pulldown"
+    ]
+  },
+  {
+    "slug": "barbell-row",
+    "names": [
+      "Barbell Row",
+      "Bent Over Row"
+    ]
+  },
+  {
+    "slug": "romanian-deadlift",
+    "names": [
+      "Romanian Deadlift",
+      "RDL"
+    ],
+    "generated": "romanian-deadlift"
+  },
+  {
+    "slug": "overhead-press",
+    "names": [
+      "Overhead Press",
+      "Military Press"
+    ],
+    "generated": "overhead-press"
+  },
+  {
+    "slug": "seated-dumbbell-press",
+    "names": [
+      "Seated Dumbbell Front Press",
+      "Seated Dumbbell Shoulder Press"
+    ]
+  },
+  {
+    "slug": "barbell-curl",
+    "names": [
+      "Bicep Curl",
+      "Biceps Curl",
+      "Barbell Curl",
+      "Standing Barbell Curl"
+    ],
+    "generated": "barbell-curl"
+  },
+  {
+    "slug": "seated-dumbbell-curl",
+    "names": [
+      "Seated Dumbbell Curl"
+    ]
+  },
+  {
+    "slug": "dumbbell-tricep-extension",
+    "names": [
+      "Dumbbell Tricep Extension",
+      "Dumbbell Triceps Extension"
+    ]
+  },
+  {
+    "slug": "cable-tricep-pushdown",
+    "names": [
+      "Cable Tricep Pushdown",
+      "Cable Triceps Pushdown"
+    ]
+  },
+  {
+    "slug": "back-squat",
+    "names": [
+      "Squat",
+      "Back Squat",
+      "Barbell Back Squat"
+    ],
+    "generated": "back-squat"
+  },
+  {
+    "slug": "leg-press",
+    "names": [
+      "Leg Press"
+    ]
+  },
+  {
+    "slug": "leg-extension",
+    "names": [
+      "Leg Extension"
+    ]
+  },
+  {
+    "slug": "leg-curl",
+    "names": [
+      "Leg Curl",
+      "Lying Leg Curl"
+    ]
+  },
+  {
+    "slug": "calf-raise",
+    "names": [
+      "Calf Raise",
+      "Calf Raises",
+      "Standing Calf Raise",
+      "Standing Calf Raises"
+    ]
+  },
+  {
+    "slug": "cable-crunch",
+    "names": [
+      "Cable Crunch"
+    ]
+  },
+  {
+    "slug": "cable-wood-chop",
+    "names": [
+      "Cable Wood Chop",
+      "Cable Woodchop"
+    ]
+  },
+  {
+    "slug": "plank",
+    "names": [
+      "Plank"
+    ]
+  },
+  {
+    "slug": "hanging-leg-raise",
+    "names": [
+      "Hanging Leg Raise"
+    ]
+  },
+  {
+    "slug": "trap-bar-deadlift",
+    "names": [
+      "Trap Bar Deadlift",
+      "Hex Bar Deadlift"
+    ],
+    "generated": "trap-bar-deadlift"
+  },
+  {
+    "slug": "ez-curl",
+    "names": [
+      "EZ-Bar Curl",
+      "EZ Bar Curl"
+    ],
+    "generated": "ez-curl"
+  }
+]

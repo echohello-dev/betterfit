@@ -1,0 +1,36 @@
+Human meshes: Quaternius Universal Base Characters, CC0 1.0.
+This is the standard FREE version of the Universal Base Characters Kit, which only contains
+a portion of the models . You can buy the SOURCE version which has all the models with rigged .blends,
+and Unity(URP), Unreal Engine and Godot projects
+with custom shaders already set up.
+
+You can get the other version from the website https://quaternius.com
+
+-------------------------------------------------------
+License:
+CC0 1.0 Universal (CC0 1.0)
+Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+------------------------------------------------------
+Models by @Quaternius
+Consider supporting me on Patreon!
+
+https://www.patreon.com/quaternius
+
+-------------------------------------------------------
+Join the Discord Server:
+https://discord.gg/vJqnRUYRfT
+
+Exercise motion and rendering authored independently for BetterFit.
+
+Photographic squat reference: FitnessScape, CC BY 3.0.
+https://commons.wikimedia.org/wiki/File:Squat_-_exercise_demonstration_video.webm
+https://creativecommons.org/licenses/by/3.0/
+Adaptation: synthetic trainer, changed wardrobe/equipment and removed title graphics. Motion generated from a photographic still with Veo 3.1.
+Bar construction reference: Rogue Fitness product photographs; no endorsement or manufacturer-certified dimensions.
+https://www.roguefitness.com/rogue-20-kg-ohio-power-bar-stainless-steel
+
+Debranded equipment: original procedural geometry with generic commercial construction. No manufacturer CAD, product textures, logos, decals or supplied 3D assets are used. Public construction references, not exact product replicas or certified dimensions:
+https://pro.bodytone.eu/en/collections/srx-solid-rock
+https://www.premierfitnesssupply.com.au/products/fid-adjustable-bench-with-leg-extension-preacher-curl

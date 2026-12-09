@@ -64,13 +64,9 @@ struct ExerciseDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     exerciseHeader
-                    if let videoURL = DemoVideoLibrary.videoURL(for: exercise.displayName) {
+                    if ExerciseDemoView.hasDemo(for: exercise.displayName) {
                         DisclosureGroup("Exercise form") {
-                            DemoVideoPlayer(
-                                url: videoURL,
-                                height: 180,
-                                fallbackGradient: [BFColors.surfaceRaised(for: colorScheme), BFColors.surface(for: colorScheme)]
-                            )
+                            ExerciseDemoView(exerciseName: exercise.displayName)
                         }
                     }
                     quickActionButtons

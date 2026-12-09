@@ -1,0 +1,118 @@
+import SwiftUI
+
+// MARK: - Exercise Demo
+
+/// The same independently authored movement in the user's preferred display style.
+struct ExerciseDemoView: View {
+    let exerciseName: String
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @AppStorage(ExerciseDemoStyle.storageKey) private var styleRaw = ExerciseDemoStyle.ink.rawValue
+
+    private var entry: ExerciseDemoEntry? { ExerciseDemoCatalog.entry(for: exerciseName) }
+    private var preferredStyle: ExerciseDemoStyle { ExerciseDemoStyle(rawValue: styleRaw) ?? .ink }
+    private var style: ExerciseDemoStyle {
+        preferredStyle == .generated && entry?.videoURL(style: .generated) == nil ? .ink : preferredStyle
+    }
+    private var videoURL: URL? { entry?.videoURL(style: style) }
+
+    static func hasDemo(for exerciseName: String) -> Bool {
+        ExerciseDemoCatalog.entry(for: exerciseName)?.videoURL(style: .ink) != nil
+    }
+
+    var body: some View {
+        content
+            .aspectRatio((1 + CGFloat(5).squareRoot()) / 2, contentMode: .fit)
+            .frame(maxWidth: verticalSizeClass == .compact ? 340 : 618)
+            .clipShape(RoundedRectangle(cornerRadius: BFRadius.card, style: .continuous))
+            .overlay(alignment: .topTrailing) { badge }
+            .overlay(alignment: .topLeading) {
+                if entry != nil { stylePicker }
+            }
+            .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        if let videoURL {
+            ExerciseDemoClipView(url: videoURL, posterURL: entry?.posterURL(style: style),
+                                 isRig: style != .generated, exerciseName: exerciseName)
+                .id(videoURL)
+                .background(style == .ink ? Color(red: 0.953, green: 0.941, blue: 0.906)
+                    : style == .toon ? Color(red: 0.925, green: 0.918, blue: 0.882)
+                    : BFColors.surface(for: colorScheme))
+        } else {
+            placeholder
+        }
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            BFColors.surfaceRaised(for: colorScheme)
+            VStack(spacing: BFSpacing.sm) {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .font(.system(size: 44))
+                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                Text("No demo for this variation yet")
+                    .font(BFTypography.subheadlineEmphasis)
+                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+            }
+        }
+    }
+
+    // MARK: Chrome
+
+    @ViewBuilder
+    private var badge: some View {
+        if videoURL != nil {
+            Text(style.badge)
+                .font(BFTypography.captionEmphasis)
+                .foregroundStyle(BFColors.accentInk)
+                .padding(.horizontal, BFSpacing.sm)
+                .padding(.vertical, BFSpacing.xs)
+                .background(Capsule().fill(BFColors.accent))
+                .padding(BFSpacing.md)
+        }
+    }
+
+    private var stylePicker: some View {
+        Menu {
+            ForEach(ExerciseDemoStyle.allCases) { candidate in
+                Button { styleRaw = candidate.rawValue } label: {
+                    if candidate == style {
+                        Label(candidate.title, systemImage: "checkmark")
+                    } else {
+                        Text(candidate.title)
+                    }
+                }
+                .disabled(entry?.videoURL(style: candidate) == nil)
+                .accessibilityLabel(candidate.title)
+                .accessibilityAddTraits(candidate == style ? .isSelected : [])
+            }
+        } label: {
+            Image(systemName: "paintpalette")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(BFColors.accent)
+                .frame(width: BFControlSize.minTapTarget, height: BFControlSize.minTapTarget)
+                .background(Circle().fill(BFColors.surfaceRaised(for: colorScheme)))
+        }
+        .accessibilityLabel("Demo style, \(style.title)")
+        .accessibilityIdentifier("exercise-demo-source-toggle")
+        .padding(BFSpacing.md)
+    }
+}
+
+// MARK: - Preview
+
+#Preview("Rig and video") {
+    VStack(spacing: 20) {
+        ExerciseDemoView(exerciseName: "Back Squat")
+        ExerciseDemoView(exerciseName: "Barbell Curl")
+        ExerciseDemoView(exerciseName: "Lying Leg Curl")
+    }
+    .padding()
+    .background(Color.black)
+}

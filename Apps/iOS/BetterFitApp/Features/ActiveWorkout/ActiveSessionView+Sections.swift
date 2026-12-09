@@ -49,7 +49,6 @@ extension ActiveSessionView {
     func exerciseHeader(_ we: WorkoutExercise) -> some View {
         let total = max(setCount(for: we), 1)
         let currentSet = min(setIndex + 1, total)
-        let videoURL = DemoVideoLibrary.videoURL(for: we.exercise.name)
         return VStack(alignment: .leading, spacing: 0) {
             BFEyebrow(
                 text: "Exercise \(String(format: "%02d", exerciseIndex + 1)) · \(regionLabel(we))",
@@ -88,16 +87,13 @@ extension ActiveSessionView {
             }
             .padding(.top, 10)
 
-            if let videoURL {
+            if ExerciseDemoView.hasDemo(for: we.exercise.name) {
                 DisclosureGroup("Exercise form") {
-                    DemoVideoPlayer(
-                        url: videoURL,
-                        height: 180,
-                        fallbackGradient: [BFColors.surfaceRaised(for: colorScheme), BFColors.surface(for: colorScheme)]
-                    )
+                    ExerciseDemoView(exerciseName: we.exercise.name)
                 }
                 .font(BFTypography.footnoteEmphasis)
                 .padding(.top, BFSpacing.md)
+                .id(we.id)
             }
         }
         .padding(.horizontal, BFSpacing.pageHorizontal)
