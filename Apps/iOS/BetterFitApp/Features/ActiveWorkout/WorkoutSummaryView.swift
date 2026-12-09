@@ -1,3 +1,4 @@
+import BetterFit
 import SwiftUI
 
 // MARK: - Summary data
@@ -30,6 +31,7 @@ struct WorkoutSummaryExercise: Identifiable {
 struct WorkoutSummaryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnit = WeightUnitSetting.lbs
 
     let data: WorkoutSummaryData
     var onDone: () -> Void = {}
@@ -111,7 +113,7 @@ struct WorkoutSummaryView: View {
                 BFSpecStrip(
                     items: [
                         BFSpecItem(value: durationLabel, label: "Duration"),
-                        BFSpecItem(value: volumeLabel, label: "Volume kg"),
+                        BFSpecItem(value: volumeShort(data.volume), label: "Volume \(weightUnit.rawValue)"),
                         BFSpecItem(value: "\(data.sets)", label: "Sets"),
                     ],
                     ink: BFColors.identityInk
@@ -160,7 +162,7 @@ struct WorkoutSummaryView: View {
                     title: ex.name,
                     meta: "Best \(ex.best) · \(ex.setsDone) of \(ex.setsPlanned) sets"
                 ) {
-                    BFLedgerTrailing(value: volumeShort(ex.volume), meta: "kg")
+                    BFLedgerTrailing(value: volumeShort(ex.volume), meta: weightUnit.rawValue)
                 }
             }
 
@@ -221,14 +223,8 @@ struct WorkoutSummaryView: View {
         return "\(mins)'"
     }
 
-    private var volumeLabel: String {
-        if data.volume >= 1000 {
-            return String(format: "%.1fk", data.volume / 1000)
-        }
-        return data.volume > 0 ? String(format: "%.0f", data.volume) : "—"
-    }
-
-    private func volumeShort(_ value: Double) -> String {
+    private func volumeShort(_ kilograms: Double) -> String {
+        let value = weightUnit.convert(kilograms, from: .kg)
         if value >= 1000 { return String(format: "%.1fk", value / 1000) }
         return value > 0 ? String(format: "%.0f", value) : "—"
     }

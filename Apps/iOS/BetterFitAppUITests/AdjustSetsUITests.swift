@@ -104,9 +104,7 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Add set"].exists)
         XCTAssertFalse(app.buttons["Swap exercise"].exists)
 
-        let options = app.buttons["planned-exercise-options"]
-        XCTAssertTrue(options.waitForExistence(timeout: 5))
-        options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        openExerciseOptions()
         let addSet = app.buttons["Add set"]
         XCTAssertTrue(addSet.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Remove set"].exists)
@@ -134,6 +132,23 @@ final class AdjustSetsUITests: XCTestCase {
         app.buttons["Save"].tap()
 
         XCTAssertEqual(try firstPlannedSetCount(), initialCount - 1)
+    }
+
+    func testCancellingExerciseEditorDiscardsAddedSet() throws {
+        navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
+        openExerciseDetailSheet()
+
+        openExerciseOptions()
+        let addSet = app.buttons["Add set"]
+        XCTAssertTrue(addSet.waitForExistence(timeout: 5))
+        addSet.tap()
+        let addedReps = app.textFields["planned-set-reps-\(initialCount)"]
+        for _ in 0..<4 where !addedReps.isHittable { app.swipeUp() }
+        XCTAssertTrue(addedReps.isHittable, "The added draft set should be present before cancelling")
+        app.buttons["Cancel"].tap()
+
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount)
     }
 
     func testEditedSetsCarryIntoSessionWithoutChangingLaterSets() throws {
@@ -224,21 +239,25 @@ final class AdjustSetsUITests: XCTestCase {
 
     func testRemovingEarlierSetKeepsLaterSetLogged() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
         app.buttons["Start workout"].tap()
-        let second = app.buttons["Complete set 2"]
-        for _ in 0..<4 where !second.isHittable { app.swipeUp() }
-        XCTAssertTrue(second.isHittable)
+        let second = app.buttons["session-complete-set-1"]
+        app.scrollInWorkout(to: second)
         second.tap()
+        XCTAssertFalse(app.textFields["session-set-reps-1"].isEnabled)
 
         let first = app.descendants(matching: .any)["session-set-0"].firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        app.scrollInWorkout(to: first, toward: .earlier)
         first.swipeLeft()
-        let remove = app.buttons["Remove set"]
+        let remove = app.buttons["session-remove-set-0"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
         let reps = app.textFields["session-set-reps-0"]
         XCTAssertTrue(reps.waitForExistence(timeout: 5))
         XCTAssertFalse(reps.isEnabled)
+        let exercise = app.buttons["session-exercise-0"]
+        app.scrollInWorkout(to: exercise)
+        XCTAssertEqual(exercise.value as? String, "1 of \(initialCount - 1) sets logged")
     }
 
     // MARK: - Recovery Insights
@@ -277,14 +296,16 @@ final class AdjustSetsUITests: XCTestCase {
             ).firstMatch.exists,
             "Weekly target rows should show their weekly progress")
     }
+}
 
-    // MARK: - Helper Methods
+// MARK: - Plan navigation helpers
 
-    private var exerciseDetailTitle: XCUIElement {
+private extension AdjustSetsUITests {
+    var exerciseDetailTitle: XCUIElement {
         app.descendants(matching: .any)["planned-exercise-title"].firstMatch
     }
 
-    private func navigateToPlan() {
+    func navigateToPlan() {
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5))
 
         // The plan lives on the Workout tab
@@ -297,14 +318,14 @@ final class AdjustSetsUITests: XCTestCase {
             "Workout tab should load today's plan")
     }
 
-    private func firstPlannedSetCount() throws -> Int {
+    func firstPlannedSetCount() throws -> Int {
         let first = app.buttons["plan-exercise-0"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         let summary = try XCTUnwrap(first.value as? String)
         return try XCTUnwrap(summary.split(separator: " ").first.flatMap { Int($0) })
     }
 
-    private func openExerciseDetailSheet() {
+    func openExerciseDetailSheet() {
         let focusRow = app.buttons["plan-exercise-0"]
         XCTAssertTrue(
             focusRow.waitForExistence(timeout: 5),
@@ -315,4 +336,12 @@ final class AdjustSetsUITests: XCTestCase {
             exerciseDetailTitle.waitForExistence(timeout: 5),
             "Tapping an exercise row should open its detail sheet")
     }
+
+    func openExerciseOptions() {
+        let options = app.buttons["planned-exercise-options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        // The fixed footer menu is already visible outside the list's scroll area.
+        options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
 }

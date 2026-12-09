@@ -61,11 +61,13 @@ extension View {
     func bfLiquidGlass<S: Shape, Fallback: View>(
         in shape: S,
         enabled: Bool,
+        tint: Color? = nil,
+        interactive: Bool = false,
         @ViewBuilder fallback: (Self) -> Fallback
     ) -> some View {
         #if compiler(>=6.2)
             if #available(iOS 26.0, *), enabled {
-                glassEffect(.regular, in: shape)
+                glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
             } else {
                 fallback(self)
             }
@@ -120,11 +122,14 @@ struct BFDockPrimaryButton: View {
     var standalone = true
     /// One-yellow rule (design.md): set when the screen leads with a full yellow field.
     var quiet = false
+    var usesLiquidGlass = false
     var action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let shape = Capsule(style: .continuous)
         Button(action: action) {
             HStack(spacing: 10) {
                 if let systemImage {
@@ -138,17 +143,20 @@ struct BFDockPrimaryButton: View {
             .padding(.horizontal, standalone ? 36 : 20)
             .frame(maxWidth: standalone ? nil : .infinity)
             .frame(height: BFControlSize.buttonLarge)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(quiet ? BFColors.glassHighlight(for: scheme) : BFColors.accent)
-                    .overlay {
-                        if quiet {
-                            Capsule(style: .continuous)
-                                .stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
+            .bfLiquidGlass(
+                in: shape,
+                enabled: usesLiquidGlass && !reduceTransparency,
+                tint: quiet ? nil : BFColors.accent,
+                interactive: true
+            ) { content in
+                content.background {
+                    shape.fill(quiet ? BFColors.glassHighlight(for: scheme) : BFColors.accent)
+                        .overlay {
+                            if quiet { shape.stroke(BFColors.glassBorder(for: scheme), lineWidth: 1) }
                         }
-                    }
+                }
             }
-            .contentShape(Capsule())
+            .contentShape(shape)
             .shadow(
                 color: Color.black.opacity(standalone ? 0.4 : 0.2),
                 radius: standalone ? 20 : 10,
@@ -165,11 +173,12 @@ struct BFDockPrimaryButton: View {
 struct BFDockButton: View {
     let systemImage: String
     let label: String
+    var usesLiquidGlass = false
     var action: () -> Void = {}
 
     var body: some View {
         Button(action: action) {
-            BFDockIcon(systemImage: systemImage)
+            BFDockIcon(systemImage: systemImage, usesLiquidGlass: usesLiquidGlass)
         }
         .buttonStyle(.plain)
         .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
@@ -179,23 +188,28 @@ struct BFDockButton: View {
 
 struct BFDockIcon: View {
     let systemImage: String
+    var usesLiquidGlass = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let shape = Circle()
+        let fallbackFill = usesLiquidGlass
+            ? BFColors.backgroundElevated(for: scheme)
+            : BFColors.glassHighlight(for: scheme)
         Image(systemName: systemImage)
             .font(.system(size: 18, weight: .bold))
             .foregroundStyle(BFColors.textPrimary(for: scheme))
             .frame(width: BFControlSize.buttonLarge, height: BFControlSize.buttonLarge)
-            .background {
-                Circle()
-                    .fill(BFColors.glassHighlight(for: scheme))
-                    .overlay {
-                        Circle().stroke(BFColors.glassBorder(for: scheme), lineWidth: 1)
-                    }
+            .bfLiquidGlass(in: shape, enabled: usesLiquidGlass && !reduceTransparency, interactive: true) { content in
+                content.background {
+                    shape.fill(fallbackFill)
+                        .overlay { shape.stroke(BFColors.glassBorder(for: scheme), lineWidth: 1) }
+                }
             }
             .opacity(isEnabled ? 1 : 0.45)
-            .contentShape(Circle())
+            .contentShape(shape)
     }
 }
 

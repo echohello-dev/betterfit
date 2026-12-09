@@ -8,6 +8,7 @@ import SwiftUI
 
 struct WorkoutPreviewScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ExerciseDemoStyle.storageKey) private var exerciseDemoStyle = ExerciseDemoStyle.ink
 
     let theme: AppTheme
@@ -59,7 +60,9 @@ struct WorkoutPreviewScreen: View {
             ForEach(Array(workout.exercises.enumerated()), id: \.element.id) { index, exercise in
                 BFLedgerRow(
                     gutter: String(format: "%02d", index + 1),
-                    thumbnail: ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle),
+                    thumbnail: ExerciseDemoThumbnail.image(
+                        for: exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+                    ),
                     title: exercise.name,
                     meta: meta(for: exercise),
                     accentEdge: index == 0

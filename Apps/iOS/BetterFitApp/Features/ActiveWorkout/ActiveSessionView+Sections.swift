@@ -11,47 +11,59 @@ extension ActiveSessionView {
     // MARK: - Top bar
 
     var topBar: some View {
-        HStack(spacing: 12) {
+        let latestBPM = heartRate.last?.bpm.formatted(.number.precision(.fractionLength(0)))
+        return HStack(spacing: 12) {
             Button {
                 closeSession()
             } label: {
-                Image(systemName: embeddedInTab ? "chevron.down" : "xmark")
+                Image(systemName: "chevron.down")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(BFColors.textSecondary(for: colorScheme))
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(embeddedInTab ? "Back to plan" : "Close")
+            .accessibilityLabel("Back to plan")
 
-            Text(sessionTitle)
-                .font(BFTypography.footnote)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(workout?.name ?? "Workout")
+                    .font(BFTypography.headline)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Image(systemName: "heart.fill")
+                        .accessibilityHidden(true)
+                    Text("\(latestBPM ?? "—") BPM")
+                        .accessibilityLabel("Heart rate")
+                        .accessibilityValue(latestBPM.map { "\($0) beats per minute" } ?? "No reading")
+                        .accessibilityIdentifier("session-heart-rate")
+                }
+                .font(BFTypography.captionEmphasis)
                 .monospacedDigit()
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                .frame(maxWidth: .infinity)
+            }
 
-            Text(startedAt, style: .timer)
-                .font(BFTypography.subheadlineEmphasis)
-                .monospacedDigit()
-                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                .padding(.trailing, 6)
+            Spacer(minLength: 0)
+            TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                let seconds = max(0, context.date.timeIntervalSince(startedAt).rounded(.down))
+                Text(Duration.seconds(seconds), format: .time(pattern: .hourMinuteSecond(padHourToLength: 2)))
+                    .font(BFTypography.elapsedTime)
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                    .accessibilityIdentifier("session-elapsed-time")
+            }
+            .padding(.trailing, 6)
         }
         .padding(.horizontal, 16)
+        .padding(.top, BFSpacing.sm)
         .padding(.bottom, 10)
-    }
-
-    var sessionTitle: String {
-        let name = workout?.name ?? "Session"
-        return "\(name) · \(String(format: "%02d", exerciseIndex + 1)) of \(String(format: "%02d", totalExercises))"
     }
 
     // MARK: - Exercise header
 
     func exerciseHeader(_ we: WorkoutExercise) -> some View {
         let total = max(setCount(for: we), 1)
-        let currentSet = min(setIndex + 1, total)
+        let currentSet = min(session.setIndex + 1, total)
         return VStack(alignment: .leading, spacing: 0) {
             BFEyebrow(
-                text: "Exercise \(String(format: "%02d", exerciseIndex + 1)) · \(regionLabel(we))",
+                text: "Exercise \(String(format: "%02d", session.exerciseIndex + 1)) · \(regionLabel(we))",
                 color: BFColors.accentText(for: colorScheme)
             )
             Text(we.exercise.name)
@@ -86,15 +98,6 @@ extension ActiveSessionView {
                 )
             }
             .padding(.top, 10)
-
-            if ExerciseDemoView.hasDemo(for: we.exercise.name) {
-                DisclosureGroup("Exercise form") {
-                    ExerciseDemoView(exerciseName: we.exercise.name)
-                }
-                .font(BFTypography.footnoteEmphasis)
-                .padding(.top, BFSpacing.md)
-                .id(we.id)
-            }
         }
         .padding(.horizontal, BFSpacing.pageHorizontal)
         .padding(.top, 4)
@@ -139,7 +142,7 @@ extension ActiveSessionView {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: 46)
+            .frame(minHeight: 46)
             .background(
                 RoundedRectangle(cornerRadius: BFRadius.medium, style: .continuous)
                     .fill(BFColors.surfaceRaised(for: colorScheme))
@@ -169,15 +172,14 @@ extension ActiveSessionView {
                 .font(BFTypography.footnoteEmphasis)
                 .foregroundStyle(BFColors.textSecondary(for: colorScheme))
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
-                Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+                let seconds = max(0, deadline.timeIntervalSince(context.date).rounded(.up))
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond(padMinuteToLength: 2)))
                     .font(BFTypography.statMedium)
-                    .monospacedDigit()
                     .foregroundStyle(BFColors.textPrimary(for: colorScheme))
             }
             Spacer()
             Button("+15s") {
-                restDeadline = deadline.addingTimeInterval(15)
+                session.restDeadline = deadline.addingTimeInterval(15)
             }
             .font(BFTypography.footnoteEmphasis)
             .foregroundStyle(BFColors.accentText(for: colorScheme))
@@ -233,14 +235,31 @@ extension ActiveSessionView {
     // MARK: - Dock
 
     var dock: some View {
+        Group {
+            #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    GlassEffectContainer(spacing: 0) { dockButtons }
+                } else {
+                    dockButtons
+                }
+            #else
+                dockButtons
+            #endif
+        }
+        .padding(.horizontal, BFSpacing.pageHorizontal)
+        .padding(.vertical, BFSpacing.sm)
+    }
+
+    private var dockButtons: some View {
         let complete = current.map { loggedCount(for: $0) >= setCount(for: $0) } ?? true
-        return BFGlassDock(usesLiquidGlass: true) {
+        return HStack(spacing: BFSpacing.sm) {
             BFDockPrimaryButton(
                 title: complete
                     ? "Next exercise"
                     : "Log \(displayLoad(weight)) × \(reps)",
                 systemImage: complete ? "arrow.right" : "checkmark",
-                standalone: false
+                standalone: false,
+                usesLiquidGlass: true
             ) {
                 if complete {
                     advanceExercise()
@@ -250,14 +269,13 @@ extension ActiveSessionView {
             }
             .accessibilityIdentifier("session-primary-action")
 
-            BFDockButton(systemImage: "timer", label: "Start rest timer") {
+            BFDockButton(systemImage: "timer", label: "Start rest timer", usesLiquidGlass: true) {
                 startRest()
             }
             if let current {
                 sessionEditMenu(current)
             }
         }
-        .padding(.bottom, BFSpacing.sm)
     }
 
     private func sessionEditMenu(_ exercise: WorkoutExercise) -> some View {
@@ -281,13 +299,13 @@ extension ActiveSessionView {
             Button(hasSuperset ? "Unlink superset" : "Superset next", systemImage: "link") {
                 toggleSuperset(withNextOf: exercise.id)
             }
-            .disabled(!hasSuperset && exerciseIndex + 1 >= exercises.count)
+            .disabled(!hasSuperset && session.exerciseIndex + 1 >= exercises.count)
             Button("Remove exercise", systemImage: "trash", role: .destructive) {
                 removeExercise(exercise)
             }
             .disabled(!canChangeExercise)
         } label: {
-            BFDockIcon(systemImage: "ellipsis")
+            BFDockIcon(systemImage: "ellipsis", usesLiquidGlass: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Workout editing options")

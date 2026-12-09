@@ -36,7 +36,7 @@ struct BFReadout: View {
                     .foregroundStyle(BFColors.textPrimary(for: scheme))
                 if let unit {
                     Text(unit)
-                        .font(BFTypography.specValue)
+                        .font(BFTypography.title3)
                         .foregroundStyle(BFColors.textSecondary(for: scheme))
                 }
             }

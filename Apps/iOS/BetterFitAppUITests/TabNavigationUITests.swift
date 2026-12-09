@@ -131,7 +131,8 @@ final class TabNavigationUITests: XCTestCase {
 
         startButton.tap()
 
-        // The active session embeds in the Workout tab (Plan → Workout mode).
+        XCTAssertTrue(app.staticTexts["session-elapsed-time"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.firstMatch.isHittable, "The session drawer should cover the tab bar")
         let firstExercise = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] 'Exercise 01'")
         ).firstMatch

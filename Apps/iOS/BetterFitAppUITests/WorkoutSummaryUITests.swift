@@ -106,8 +106,7 @@ final class WorkoutSummaryUITests: XCTestCase {
 
     private func finishSession() {
         let finishButton = app.buttons["Finish workout"]
-        scrollUntilHittable(finishButton)
-        XCTAssertTrue(finishButton.isHittable, "Finish workout button should be reachable")
+        app.scrollInWorkout(to: finishButton)
         finishButton.tap()
 
         let saveButton = app.buttons["Finish & save"]

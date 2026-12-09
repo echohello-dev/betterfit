@@ -27,7 +27,7 @@ extension ActiveSessionView {
         orderedIDs.insert(id, at: to)
         persistOrder()
         if let currentID, let newIdx = orderedIDs.firstIndex(of: currentID) {
-            exerciseIndex = newIdx
+            session.exerciseIndex = newIdx
         }
     }
 
@@ -57,7 +57,7 @@ extension ActiveSessionView {
             orderedIDs.insert(idB, at: insertAt)
             persistOrder()
             if let cur = current?.id, let idx = orderedIDs.firstIndex(of: cur) {
-                exerciseIndex = idx
+                session.exerciseIndex = idx
             }
         }
     }
@@ -98,7 +98,7 @@ extension ActiveSessionView {
     private func sessionOrderRow(we: WorkoutExercise, index: Int, onEditSets: @escaping () -> Void) -> some View {
         let done = loggedCount(for: we)
         let total = setCount(for: we)
-        let isCurrent = index == exerciseIndex
+        let isCurrent = index == session.exerciseIndex
         let pair = setValues(for: we, index: min(done, max(total - 1, 0)))
         let ssLabel = supersetLabel(for: we.id)
 
@@ -120,7 +120,9 @@ extension ActiveSessionView {
                     .frame(width: 28, alignment: .leading)
             }
 
-            if let thumbnail = ExerciseDemoThumbnail.image(for: we.exercise.name, style: exerciseDemoStyle) {
+            if let thumbnail = ExerciseDemoThumbnail.image(
+                for: we.exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+            ) {
                 BFLedgerThumbnail(image: thumbnail)
             }
 

@@ -22,7 +22,7 @@ final class GuestStartupUITests: XCTestCase {
 
         app.buttons["Bodyweight only"].tap()
         XCTAssertEqual(app.buttons["gym-equipment-barbell"].value as? String, "Not available")
-        app.buttons["Skip gym setup"].tap()
+        app.buttons["View my plan"].tap()
 
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
@@ -32,10 +32,24 @@ final class GuestStartupUITests: XCTestCase {
         XCTAssertTrue(tabs.buttons["Targets"].exists)
         XCTAssertTrue(tabs.buttons["Log"].exists)
         XCTAssertTrue(app.staticTexts["Full Body Day"].firstMatch.waitForExistence(timeout: 5))
+        let firstExercise = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(firstExercise.waitForExistence(timeout: 5))
+        XCTAssertEqual(firstExercise.label, "Bodyweight squat")
 
         app.terminate()
         app.launch()
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         XCTAssertFalse(start.exists)
+        XCTAssertTrue(firstExercise.waitForExistence(timeout: 5))
+        XCTAssertEqual(firstExercise.label, "Bodyweight squat")
+
+        let gym = app.buttons["plan-gym"]
+        gym.tap()
+        let barbell = app.buttons["gym-equipment-barbell"]
+        XCTAssertTrue(barbell.waitForExistence(timeout: 5))
+        XCTAssertEqual(barbell.value as? String, "Not available")
+        app.buttons["Select all"].tap()
+        app.buttons["gym-settings-done"].tap()
+        XCTAssertEqual(firstExercise.label, "Goblet squat")
     }
 }

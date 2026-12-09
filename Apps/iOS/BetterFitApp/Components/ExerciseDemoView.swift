@@ -9,6 +9,7 @@ struct ExerciseDemoView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ExerciseDemoStyle.storageKey) private var styleRaw = ExerciseDemoStyle.ink.rawValue
 
     private var entry: ExerciseDemoEntry? { ExerciseDemoCatalog.entry(for: exerciseName) }
@@ -16,7 +17,14 @@ struct ExerciseDemoView: View {
     private var style: ExerciseDemoStyle {
         preferredStyle == .generated && entry?.videoURL(style: .generated) == nil ? .ink : preferredStyle
     }
-    private var videoURL: URL? { entry?.videoURL(style: style) }
+    private var usesDarkRig: Bool { colorScheme == .dark && style != .generated }
+    private var videoURL: URL? { entry?.videoURL(style: style, dark: usesDarkRig) }
+
+    private var stageBackground: Color {
+        if usesDarkRig || style == .generated { return BFColors.surface(for: colorScheme) }
+        return style == .ink ? Color(red: 0.953, green: 0.941, blue: 0.906)
+            : Color(red: 0.929, green: 0.918, blue: 0.882)
+    }
 
     static func hasDemo(for exerciseName: String) -> Bool {
         ExerciseDemoCatalog.entry(for: exerciseName)?.videoURL(style: .ink) != nil
@@ -32,6 +40,12 @@ struct ExerciseDemoView: View {
                 if entry != nil { stylePicker }
             }
             .frame(maxWidth: .infinity)
+            .visualEffect { content, geometry in
+                let offset = fillsWidth ? max(0, -geometry.frame(in: .scrollView).minY) : 0
+                let progress = min(1, offset / max(1, geometry.size.height))
+                return content.opacity(1 - progress)
+                    .scaleEffect(reduceMotion ? 1 : 1 - progress * 0.06)
+            }
     }
 
     // MARK: Content
@@ -39,12 +53,15 @@ struct ExerciseDemoView: View {
     @ViewBuilder
     private var content: some View {
         if let videoURL {
-            ExerciseDemoClipView(url: videoURL, posterURL: entry?.posterURL(style: style),
-                                 isRig: style != .generated, exerciseName: exerciseName)
-                .id(videoURL)
-                .background(style == .ink ? Color(red: 0.953, green: 0.941, blue: 0.906)
-                    : style == .toon ? Color(red: 0.925, green: 0.918, blue: 0.882)
-                    : BFColors.surface(for: colorScheme))
+            ExerciseDemoClipView(
+                url: videoURL,
+                posterURL: entry?.posterURL(style: style, dark: usesDarkRig),
+                isRig: style != .generated,
+                exerciseName: exerciseName
+            )
+            .id(videoURL)
+            .padding(style == .generated ? BFSpacing.sm : 0)
+            .background(stageBackground)
         } else {
             placeholder
         }

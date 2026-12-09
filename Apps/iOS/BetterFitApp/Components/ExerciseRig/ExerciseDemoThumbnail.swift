@@ -5,9 +5,10 @@ import UIKit
 enum ExerciseDemoThumbnail {
     private static let cache = NSCache<NSURL, UIImage>()
 
-    static func image(for name: String, style: ExerciseDemoStyle) -> Image? {
+    static func image(for name: String, style: ExerciseDemoStyle, colorScheme: ColorScheme) -> Image? {
+        let posterStyle: ExerciseDemoStyle = style == .toon ? .toon : .ink
         guard let entry = ExerciseDemoCatalog.entry(for: name),
-              let url = entry.posterURL(style: style == .toon ? .toon : .ink) else { return nil }
+              let url = entry.posterURL(style: posterStyle, dark: colorScheme == .dark) else { return nil }
         let key = url as NSURL
         if let image = cache.object(forKey: key) { return Image(uiImage: image) }
 

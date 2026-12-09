@@ -94,10 +94,8 @@ extension WorkoutHomeView {
             exercises = Self.demoPullDay
             workoutType = .pull
             sessionName = "Pull Day"
+            persistExercises()
         }
-
-        // Always keep planManager in sync with what Plan is showing.
-        persistExercises()
 
         // Seed demo history once so Log/Targets have data
         if demoModeOverride ?? demoModeEnabled {

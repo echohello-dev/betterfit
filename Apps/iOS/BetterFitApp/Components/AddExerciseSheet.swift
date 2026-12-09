@@ -76,7 +76,9 @@ struct AddExerciseSheet: View {
         } label: {
             BFLedgerRow(
                 systemImage: categoryIcon(for: exercise.category),
-                thumbnail: ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle),
+                thumbnail: ExerciseDemoThumbnail.image(
+                    for: exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+                ),
                 title: exercise.name,
                 meta: exercise.subtitle
             ) {
@@ -288,7 +290,9 @@ struct AddExerciseSheet: View {
 private extension AddExerciseSheet {
     func configurationHeader(_ exercise: ExerciseTemplate) -> some View {
         VStack(spacing: 8) {
-            if let thumbnail = ExerciseDemoThumbnail.image(for: exercise.name, style: exerciseDemoStyle) {
+            if let thumbnail = ExerciseDemoThumbnail.image(
+                for: exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+            ) {
                 BFLedgerThumbnail(image: thumbnail)
             } else {
                 Image(systemName: categoryIcon(for: exercise.category))

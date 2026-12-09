@@ -12,18 +12,6 @@ extension ActiveSessionView {
 
     func bootstrap() {
         startedAt = workout?.date ?? Date()
-        // New workout session → wipe kg/reps overrides so this session's
-        // numbers don't bleed in from a previous workout.
-        if sessionWorkoutID != workout?.id {
-            sessionWorkoutID = workout?.id
-            setOverrides = [:]
-            draftLoad = [:]
-            draftReps = [:]
-            completedSetIndexes = [:]
-            completion = nil
-            exerciseIndex = 0
-            setIndex = 0
-        }
         // Capture working order once so the user can reorder freely.
         if orderedIDs.isEmpty {
             orderedIDs = (workout?.exercises ?? []).map(\.id)
@@ -45,7 +33,7 @@ extension ActiveSessionView {
     func advanceExercise() {
         ensureOrderSeeded()
         // Next incomplete exercise after the current one (supports out-of-order).
-        let start = min(exerciseIndex + 1, exercises.count)
+        let start = min(session.exerciseIndex + 1, exercises.count)
         if let next = (start..<exercises.count).first(where: {
             loggedCount(for: exercises[$0]) < setCount(for: exercises[$0])
         }) {
@@ -53,7 +41,7 @@ extension ActiveSessionView {
             return
         }
         // Wrap: any incomplete earlier in the list.
-        if let next = (0..<exerciseIndex).first(where: {
+        if let next = (0..<session.exerciseIndex).first(where: {
             loggedCount(for: exercises[$0]) < setCount(for: exercises[$0])
         }) {
             jumpTo(next)
@@ -66,9 +54,9 @@ extension ActiveSessionView {
     func jumpTo(_ index: Int) {
         guard exercises.indices.contains(index) else { return }
         commitFocusedField()
-        exerciseIndex = index
+        session.exerciseIndex = index
         let we = exercises[index]
-        setIndex = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) })
+        session.setIndex = (0..<setCount(for: we)).first(where: { !isSetCompleted(we: we, index: $0) })
             ?? setCount(for: we)
         loadDefaults(for: we)
         stopRest()
@@ -77,34 +65,40 @@ extension ActiveSessionView {
     // MARK: - Rest
 
     func startRest() {
-        restDeadline = Date.now.addingTimeInterval(TimeInterval(preferredRest))
+        session.restDeadline = Date.now.addingTimeInterval(TimeInterval(preferredRest))
     }
 
     func stopRest() {
-        restDeadline = nil
+        session.restDeadline = nil
     }
 
     // MARK: - Finish
 
+    func exerciseSummaries() -> [WorkoutSummaryExercise] {
+        exercises.map { exercise in
+            let pairs = session.setOverrides[exercise.id] ?? defaultSets(for: exercise)
+            let logged = pairs.indices.filter { isSetCompleted(we: exercise, index: $0) }.map { pairs[$0] }
+            let best = logged.max(by: { $0.load < $1.load })
+            let volume = logged.reduce(0.0) { $0 + $1.load * Double($1.reps) }
+            return WorkoutSummaryExercise(
+                name: exercise.exercise.name,
+                best: best.map { "\(displayLoad($0.load)) \(weightUnit.rawValue) × \($0.reps)" } ?? "—",
+                setsDone: logged.count,
+                setsPlanned: setCount(for: exercise),
+                volume: volume,
+                isPR: false
+            )
+        }
+    }
+
     func finish() {
+        commitFocusedField()
+        focusedField = nil
         let duration = Date().timeIntervalSince(startedAt)
         var summary = WorkoutSummaryData(
             name: workout?.name ?? "Session",
             duration: duration,
-            exercises: exercises.map { we in
-                let pairs = setOverrides[we.id] ?? defaultSets(for: we)
-                let logged = pairs.indices.filter { isSetCompleted(we: we, index: $0) }.map { pairs[$0] }
-                let best = logged.max(by: { $0.load < $1.load })
-                let vol = logged.reduce(0.0) { $0 + $1.load * Double($1.reps) }
-                return WorkoutSummaryExercise(
-                    name: we.exercise.name,
-                    best: best.map { "\(displayLoad($0.load)) \(weightUnit.rawValue) × \($0.reps)" } ?? "—",
-                    setsDone: logged.count,
-                    setsPlanned: setCount(for: we),
-                    volume: vol,
-                    isPR: false
-                )
-            }
+            exercises: exerciseSummaries()
         )
         summary.volume = summary.exercises.reduce(0) { $0 + $1.volume }
         summary.sets = summary.exercises.reduce(0) { $0 + $1.setsDone }
@@ -114,15 +108,12 @@ extension ActiveSessionView {
 
         onFinishedSummary?(summary)
         onEnd()
-        closeSession()
     }
 
     func closeSession() {
-        if let onClose {
-            onClose()
-        } else {
-            dismiss()
-        }
+        commitFocusedField()
+        focusedField = nil
+        dismiss()
     }
 
     // MARK: - Recovery effects
@@ -194,11 +185,11 @@ extension ActiveSessionView {
         let previousID = current?.id
         betterFit?.updateActiveWorkout(updatedWorkout)
         orderedIDs = updatedWorkout.exercises.map(\.id)
-        exerciseIndex = id.flatMap { orderedIDs.firstIndex(of: $0) }
-            ?? max(0, min(exerciseIndex, orderedIDs.count - 1))
+        session.exerciseIndex = id.flatMap { orderedIDs.firstIndex(of: $0) }
+            ?? max(0, min(session.exerciseIndex, orderedIDs.count - 1))
         if let current, current.id != previousID {
             focusedField = nil
-            setIndex = (0..<setCount(for: current)).first(where: { !isSetCompleted(we: current, index: $0) })
+            session.setIndex = (0..<setCount(for: current)).first(where: { !isSetCompleted(we: current, index: $0) })
                 ?? setCount(for: current)
             loadDefaults(for: current)
             stopRest()
@@ -208,7 +199,7 @@ extension ActiveSessionView {
     // MARK: - Helpers
 
     func setCount(for we: WorkoutExercise) -> Int {
-        max(setOverrides[we.id]?.count ?? we.sets.count, 1)
+        max(session.setOverrides[we.id]?.count ?? we.sets.count, 1)
     }
 
     func loggedCount(for we: WorkoutExercise) -> Int {
@@ -239,7 +230,7 @@ extension ActiveSessionView {
     }
 
     func setValues(for we: WorkoutExercise, index: Int) -> (load: Double, reps: Int) {
-        let pairs = setOverrides[we.id] ?? defaultSets(for: we)
+        let pairs = session.setOverrides[we.id] ?? defaultSets(for: we)
         if pairs.indices.contains(index) { return pairs[index] }
         return pairs.last ?? (60, 8)
     }

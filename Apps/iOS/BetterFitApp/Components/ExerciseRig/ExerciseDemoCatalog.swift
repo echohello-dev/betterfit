@@ -32,7 +32,7 @@ struct ExerciseDemoEntry: Decodable {
     let names: [String]
     let generated: String?
 
-    func videoURL(style: ExerciseDemoStyle, bundle: Bundle = .main) -> URL? {
+    func videoURL(style: ExerciseDemoStyle, dark: Bool = false, bundle: Bundle = .main) -> URL? {
         if style == .generated {
             guard let generated else { return nil }
             return bundle.url(forResource: "generated-\(slug)", withExtension: "mp4")
@@ -40,15 +40,20 @@ struct ExerciseDemoEntry: Decodable {
                 ?? bundle.url(forResource: generated, withExtension: "mp4")
                 ?? bundle.url(forResource: generated, withExtension: "mp4", subdirectory: "Videos")
         }
-        let name = "\(style.rawValue)-\(slug)"
-        return bundle.url(forResource: name, withExtension: "mp4")
-            ?? bundle.url(forResource: name, withExtension: "mp4", subdirectory: "ExerciseDemos")
+        return rigURL(style: style, dark: dark, fileExtension: "mp4", bundle: bundle)
     }
 
-    func posterURL(style: ExerciseDemoStyle, bundle: Bundle = .main) -> URL? {
+    func posterURL(style: ExerciseDemoStyle, dark: Bool = false, bundle: Bundle = .main) -> URL? {
+        rigURL(style: style, dark: dark, fileExtension: "jpg", bundle: bundle)
+    }
+
+    private func rigURL(style: ExerciseDemoStyle, dark: Bool, fileExtension: String, bundle: Bundle) -> URL? {
         let name = "\(style.rawValue)-\(slug)"
-        return bundle.url(forResource: name, withExtension: "jpg")
-            ?? bundle.url(forResource: name, withExtension: "jpg", subdirectory: "ExerciseDemos")
+        func resourceURL(_ name: String) -> URL? {
+            bundle.url(forResource: name, withExtension: fileExtension)
+                ?? bundle.url(forResource: name, withExtension: fileExtension, subdirectory: "ExerciseDemos")
+        }
+        return (dark ? resourceURL("dark-\(name)") : nil) ?? resourceURL(name)
     }
 }
 
