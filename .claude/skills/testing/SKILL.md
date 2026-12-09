@@ -21,6 +21,7 @@ Use this skill when writing, running, or debugging any tests in the BetterFit pr
 
 | Layer | Location | Purpose | Command |
 |-------|----------|---------|---------|
+| **CI script unit tests** | `scripts/tests/test_*.py` | Python CI logic with mocked tools, API calls and credentials | `mise run test` |
 | **Unit tests** | `Tests/BetterFitTests/*.swift` | Individual functions, models, managers | `mise run test` |
 | **Integration tests** | `Tests/BetterFitTests/IntegrationTests.swift` | Cross-feature flows via `BetterFit` facade | `mise run test` |
 | **UI tests** | `Apps/iOS/BetterFitAppUITests/*.swift` | User-facing flows in simulator | `mise run ios:test:ui` |

@@ -1,0 +1,71 @@
+name: App Store Release
+
+run-name: App Store ${{ inputs.action }} - ${{ inputs.version }} (${{ inputs.build }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: App Store operation
+        type: choice
+        required: true
+        default: status
+        options:
+          - status
+          - upload-and-attach
+          - attach
+          - submit
+          - release
+      version:
+        description: Existing iOS App Store version
+        type: string
+        required: true
+      build:
+        description: Exact iOS build number
+        type: string
+        required: true
+      backend:
+        description: Backend for a new upload
+        type: choice
+        required: true
+        default: guest
+        options:
+          - guest
+          - supabase
+
+permissions:
+  contents: read
+
+concurrency:
+  group: betterfit-ios-app-store
+  cancel-in-progress: false
+
+jobs:
+  app-store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: app-store
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14 # v4.2.3
+
+      - name: Run App Store release operation
+        env:
+          RELEASE_ACTION: ${{ inputs.action }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BUILD: ${{ inputs.build }}
+          RELEASE_BACKEND: ${{ inputs.backend }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APP_STORE_CERTIFICATE_B64: ${{ inputs.action == 'upload-and-attach' && secrets.APP_STORE_CERTIFICATE_B64 || '' }}
+          APP_STORE_CERTIFICATE_PASSWORD: ${{ inputs.action == 'upload-and-attach' && secrets.APP_STORE_CERTIFICATE_PASSWORD || '' }}
+          APP_STORE_PROFILE_B64: ${{ inputs.action == 'upload-and-attach' && secrets.APP_STORE_PROFILE_B64 || '' }}
+          APP_STORE_SUPABASE_URL: ${{ vars.APP_STORE_SUPABASE_URL }}
+          APP_STORE_SUPABASE_ANON_KEY: ${{ inputs.action == 'upload-and-attach' && inputs.backend == 'supabase' && secrets.APP_STORE_SUPABASE_ANON_KEY || '' }}
+        run: mise run ios:app-store
