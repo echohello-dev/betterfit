@@ -36,6 +36,7 @@ struct RootTabView: View {
     let user: AuthenticatedUser?
     let onShowSignIn: () -> Void
     let onLogout: (() -> Void)?
+    private let gymStore: GymProfileStore
 
     var isSupabaseConfigured: Bool = true
     @Binding var showGuestBanner: Bool
@@ -63,6 +64,7 @@ struct RootTabView: View {
         onShowSignIn: @escaping () -> Void,
         onLogout: (() -> Void)?,
         trainingSetup: TrainingSetup? = nil,
+        gymStore: GymProfileStore = GymProfileStore(),
         isSupabaseConfigured: Bool = true,
         showGuestBanner: Binding<Bool> = .constant(false)
     ) {
@@ -72,7 +74,11 @@ struct RootTabView: View {
         self.user = user
         self.onShowSignIn = onShowSignIn
         self.onLogout = onLogout
-        self._planManager = State(initialValue: WorkoutPlanManager(trainingSetup: trainingSetup))
+        self.gymStore = gymStore
+        self._planManager = State(initialValue: WorkoutPlanManager(
+            trainingSetup: trainingSetup,
+            equipment: gymStore.load().availableEquipment
+        ))
         self.isSupabaseConfigured = isSupabaseConfigured
         self._showGuestBanner = showGuestBanner
     }
@@ -259,7 +265,7 @@ struct RootTabView: View {
         var workoutToStart: Workout
         if let todayPlan = planManager.getTodayPlan(), !todayPlan.exercises.isEmpty {
             workoutToStart = todayPlan.toWorkout()
-        } else if let recommended = betterFit.getRecommendedWorkout() {
+        } else if !planManager.usesTrainingSetup, let recommended = betterFit.getRecommendedWorkout() {
             workoutToStart = recommended
         } else {
             workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date())
@@ -285,6 +291,7 @@ struct RootTabView: View {
                     theme: theme,
                     healthKitManager: healthKitManager,
                     planManager: planManager,
+                    gymStore: gymStore,
                     isGuest: isGuest,
                     user: user,
                     hasActiveWorkout: hasActiveWorkout,

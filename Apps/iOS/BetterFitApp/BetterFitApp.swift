@@ -17,6 +17,7 @@ struct BetterFitApp: App {
     private let config: AppConfiguration
     private let testOnboardingID: String?
     private let setupDefaults: UserDefaults
+    private let gymStore: GymProfileStore
     private let isDemoMode: Bool
     private let authRedirectURL = URL(string: "betterfit://auth/callback")!
 
@@ -29,6 +30,7 @@ struct BetterFitApp: App {
         let setupDefaults = testOnboardingID.flatMap { UserDefaults(suiteName: "BetterFit.onboarding.\($0)") }
             ?? .standard
         self.setupDefaults = setupDefaults
+        self.gymStore = GymProfileStore(defaults: setupDefaults)
         _hasCompletedOnboarding = AppStorage(wrappedValue: false, "hasCompletedOnboarding", store: setupDefaults)
         self.isDemoMode = args.contains("DEMO_MODE") || args.contains("UI_TESTING")
         // Load application configuration from environment
@@ -55,7 +57,7 @@ struct BetterFitApp: App {
                 if let betterFit {
                     if (!isDemoMode || testOnboardingID != nil) && !hasCompletedOnboarding {
                         OnboardingView(
-                            gym: GymProfileStore().load().active,
+                            gym: gymStore.load().active,
                             unit: WeightUnitSetting(rawValue: setupDefaults.string(forKey: WeightUnitSetting.storageKey) ?? ""),
                             onSignIn: config.isSupabaseConfigured && !authService.isAuthenticated
                                 ? { showSignIn = true } : nil,
@@ -70,9 +72,11 @@ struct BetterFitApp: App {
                             onShowSignIn: { if !isDemoMode { showSignIn = true } },
                             onLogout: isDemoMode ? nil : signOut,
                             trainingSetup: isDemoMode && testOnboardingID == nil ? nil : TrainingSetup.load(from: setupDefaults),
+                            gymStore: gymStore,
                             isSupabaseConfigured: config.isSupabaseConfigured,
                             showGuestBanner: $showConfigWarning
                         )
+                        .id(ObjectIdentifier(betterFit))
                     }
                 } else {
                     ProgressView()
@@ -148,7 +152,7 @@ struct BetterFitApp: App {
 
     private func initializeBetterFit(persistenceService: PersistenceProtocol) {
         let instance = BetterFit(persistenceService: persistenceService)
-        instance.equipmentSwapManager.setAvailableEquipment(GymProfileStore().load().availableEquipment)
+        instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
         betterFit = instance
     }
 
@@ -215,14 +219,16 @@ struct BetterFitApp: App {
     // MARK: - Onboarding and account
 
     private func finishOnboarding(setup: TrainingSetup, unit: WeightUnitSetting, gym: GymProfile?) {
-        setup.save(to: setupDefaults)
+        var savedSetup = setup
+        savedSetup.startDate = .now
+        savedSetup.save(to: setupDefaults)
         setupDefaults.set(unit.rawValue, forKey: WeightUnitSetting.storageKey)
         if let gym {
-            let store = GymProfileStore()
-            var profiles = store.load()
-            profiles.rename(gym.id, to: gym.name)
-            profiles.setEquipment(gym.equipment, for: gym.id)
-            store.save(profiles)
+            var profiles = gymStore.load()
+            let activeID = profiles.active.id
+            profiles.rename(activeID, to: gym.name)
+            profiles.setEquipment(gym.equipment, for: activeID)
+            gymStore.save(profiles)
             betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
         }
         hasCompletedOnboarding = true

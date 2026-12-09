@@ -8,6 +8,7 @@ struct TrainingSetup: Codable {
     var isNewToTraining = true
     var daysPerWeek = 3
     var split = Split.fullBody
+    var startDate: Date?
 
     enum Split: String, Codable, CaseIterable {
         case fullBody = "Full body"
@@ -24,8 +25,13 @@ struct TrainingSetup: Codable {
     }
 
     static func load(from defaults: UserDefaults = .standard) -> TrainingSetup? {
-        guard let data = defaults.data(forKey: storageKey) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        guard let data = defaults.data(forKey: storageKey),
+              var setup = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        if setup.startDate == nil {
+            setup.startDate = .now
+            setup.save(to: defaults)
+        }
+        return setup
     }
 
     func save(to defaults: UserDefaults = .standard) {
@@ -34,6 +40,7 @@ struct TrainingSetup: Codable {
     }
 
     func workoutType(onDayOffset offset: Int) -> WorkoutType? {
+        guard offset >= 0 else { return nil }
         let days = min(max(daysPerWeek, 1), 7)
         let daysOfWeek = (0..<days).map { $0 * 7 / days }
         guard let withinWeek = daysOfWeek.firstIndex(of: offset % 7) else { return nil }

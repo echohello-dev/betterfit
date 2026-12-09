@@ -15,6 +15,7 @@ struct WorkoutHomeView: View {
     let theme: AppTheme
     let healthKitManager: HealthKitManager?
     let planManager: WorkoutPlanManager?
+    let gymStore: GymProfileStore
     let isGuest: Bool
     let user: AuthenticatedUser?
     let hasActiveWorkout: Bool
@@ -29,7 +30,7 @@ struct WorkoutHomeView: View {
     @State var source = "suggested"
     @State var showAddExercise = false
     @State var showGym = false
-    @State var gymProfiles = GymProfileStore().load()
+    @State var gymProfiles: GymProfileSet
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
     @State private var startAfterPreviewDismisses = false
@@ -46,6 +47,7 @@ struct WorkoutHomeView: View {
         theme: AppTheme,
         healthKitManager: HealthKitManager? = nil,
         planManager: WorkoutPlanManager? = nil,
+        gymStore: GymProfileStore = GymProfileStore(),
         isGuest: Bool = false,
         user: AuthenticatedUser? = nil,
         hasActiveWorkout: Bool = false,
@@ -58,6 +60,8 @@ struct WorkoutHomeView: View {
         self.theme = theme
         self.healthKitManager = healthKitManager
         self.planManager = planManager
+        self.gymStore = gymStore
+        self._gymProfiles = State(initialValue: gymStore.load())
         self.isGuest = isGuest
         self.user = user
         self.hasActiveWorkout = hasActiveWorkout
@@ -151,8 +155,10 @@ struct WorkoutHomeView: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showGym) {
-            GymSettingsView(profiles: $gymProfiles) { equipment in
+            GymSettingsView(profiles: $gymProfiles, store: gymStore) { equipment in
                 betterFit.equipmentSwapManager.setAvailableEquipment(equipment)
+                planManager?.updateEquipment(equipment)
+                loadPlan()
             }
                 .presentationDetents([.large])
         }

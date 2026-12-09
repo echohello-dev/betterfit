@@ -112,22 +112,28 @@ final class WorkoutPlanManager {
     private(set) var planDays: [Date: WorkoutPlanDay] = [:]
     private let calendar = Calendar.current
     private let trainingSetup: TrainingSetup?
+    private var equipment: Set<Equipment>
+    private var editedDates: Set<Date> = []
     var usesTrainingSetup: Bool { trainingSetup != nil }
 
     // Push/Pull/Legs split pattern
     private let splitPattern: [WorkoutType?] = [.push, nil, .pull, .legs, nil, .upper, nil]
 
-    init(trainingSetup: TrainingSetup? = nil) {
+    init(
+        trainingSetup: TrainingSetup? = nil,
+        equipment: Set<Equipment> = GymProfileStore().load().availableEquipment
+    ) {
         self.trainingSetup = trainingSetup
+        self.equipment = equipment
         generateInitialPlan()
     }
 
     // MARK: - Plan Generation
 
     /// Generate a 4-week workout plan starting from today
-    func generateInitialPlan() {
+    private func generateInitialPlan() {
         let today = calendar.startOfDay(for: Date.now)
-        let equipment = GymProfileStore().load().availableEquipment
+        let planStart = calendar.startOfDay(for: trainingSetup?.startDate ?? today)
 
         // Generate 4 weeks (28 days) of workouts
         for dayOffset in 0..<28 {
@@ -136,13 +142,14 @@ final class WorkoutPlanManager {
             }
 
             let weekdayIndex = (calendar.component(.weekday, from: date) + 5) % 7  // Mon=0, Sun=6
+            let trainingDay = calendar.dateComponents([.day], from: planStart, to: date).day ?? 0
             let workoutType = if let trainingSetup {
-                trainingSetup.workoutType(onDayOffset: dayOffset)
+                trainingSetup.workoutType(onDayOffset: trainingDay)
             } else {
                 splitPattern[weekdayIndex]
             }
             let isRest = workoutType == nil
-            let exercises = workoutType.map { self.exercises(for: $0, equipment: equipment) } ?? []
+            let exercises = workoutType.map { self.exercises(for: $0) } ?? []
 
             planDays[date] = WorkoutPlanDay(
                 date: date,
@@ -150,6 +157,17 @@ final class WorkoutPlanManager {
                 exercises: exercises,
                 isRest: isRest
             )
+        }
+    }
+
+    func updateEquipment(_ equipment: Set<Equipment>) {
+        guard self.equipment != equipment else { return }
+        self.equipment = equipment
+        guard usesTrainingSetup else { return }
+
+        for (date, day) in planDays where !editedDates.contains(date) && !day.isCompleted {
+            guard let workoutType = day.workoutType, !day.isRest else { continue }
+            planDays[date]?.exercises = exercises(for: workoutType)
         }
     }
 
@@ -206,6 +224,7 @@ final class WorkoutPlanManager {
     /// Update exercises for a specific date
     func updateExercises(for date: Date, exercises: [PlannedExercise]) {
         let startOfDay = calendar.startOfDay(for: date)
+        editedDates.insert(startOfDay)
         if var planDay = planDays[startOfDay] {
             planDay.exercises = exercises
             planDay.isRest = exercises.isEmpty
@@ -223,22 +242,23 @@ final class WorkoutPlanManager {
     /// Replace an entire plan day (type + exercises).
     func replaceDay(_ day: WorkoutPlanDay) {
         let startOfDay = calendar.startOfDay(for: day.date)
-        var copy = day
+        editedDates.insert(startOfDay)
         // Keep date keyed consistently.
         planDays[startOfDay] = WorkoutPlanDay(
-            id: copy.id,
+            id: day.id,
             date: startOfDay,
-            workoutType: copy.workoutType,
-            name: copy.name,
-            exercises: copy.exercises,
-            isRest: copy.isRest,
-            isCompleted: copy.isCompleted
+            workoutType: day.workoutType,
+            name: day.name,
+            exercises: day.exercises,
+            isRest: day.isRest,
+            isCompleted: day.isCompleted
         )
     }
 
     /// Add exercise to a date
     func addExercise(_ exercise: PlannedExercise, to date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
+        editedDates.insert(startOfDay)
         if var planDay = planDays[startOfDay] {
             planDay.exercises.append(exercise)
             planDays[startOfDay] = planDay
@@ -263,6 +283,7 @@ final class WorkoutPlanManager {
     func removeExercise(at index: Int, from date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
         if var planDay = planDays[startOfDay], planDay.exercises.indices.contains(index) {
+            editedDates.insert(startOfDay)
             planDay.exercises.remove(at: index)
             planDays[startOfDay] = planDay
         }
@@ -272,6 +293,7 @@ final class WorkoutPlanManager {
     func replaceExercise(at index: Int, with exercise: PlannedExercise, on date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
         if var planDay = planDays[startOfDay], planDay.exercises.indices.contains(index) {
+            editedDates.insert(startOfDay)
             planDay.exercises[index] = exercise
             planDays[startOfDay] = planDay
         }
@@ -281,6 +303,7 @@ final class WorkoutPlanManager {
     func moveExercise(from source: IndexSet, to destination: Int, on date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
         if var planDay = planDays[startOfDay] {
+            editedDates.insert(startOfDay)
             planDay.exercises.move(fromOffsets: source, toOffset: destination)
             planDays[startOfDay] = planDay
         }
@@ -297,7 +320,7 @@ final class WorkoutPlanManager {
 
     // MARK: - Exercise Generation
 
-    func exercises(for type: WorkoutType, equipment: Set<Equipment> = GymProfileStore().load().availableEquipment) -> [PlannedExercise] {
+    func exercises(for type: WorkoutType) -> [PlannedExercise] {
         trainingSetup?.exercises(for: type, equipment: equipment) ?? generateExercises(for: type)
     }
 
