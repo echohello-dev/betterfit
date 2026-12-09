@@ -86,6 +86,7 @@ final class AdjustSetsUITests: XCTestCase {
 
     func testExerciseDetailShowsSetControls() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
 
         openExerciseDetailSheet()
 
@@ -103,7 +104,9 @@ final class AdjustSetsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Add set"].exists)
         XCTAssertFalse(app.buttons["Swap exercise"].exists)
 
-        app.buttons["planned-exercise-options"].tap()
+        let options = app.buttons["planned-exercise-options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let addSet = app.buttons["Add set"]
         XCTAssertTrue(addSet.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Remove set"].exists)
@@ -113,13 +116,12 @@ final class AdjustSetsUITests: XCTestCase {
         addSet.tap()
         app.buttons["Save"].tap()
 
-        let first = app.buttons["plan-exercise-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertTrue((first.value as? String)?.contains("5 sets") == true)
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount + 1)
     }
 
-    func testPlanSetSwipeRemovesOnlyTheSelectedSet() {
+    func testPlanSetSwipeRemovesOnlyTheSelectedSet() throws {
         navigateToPlan()
+        let initialCount = try firstPlannedSetCount()
         openExerciseDetailSheet()
 
         let row = app.descendants(matching: .any)["planned-set-0"].firstMatch
@@ -131,9 +133,7 @@ final class AdjustSetsUITests: XCTestCase {
         remove.tap()
         app.buttons["Save"].tap()
 
-        let first = app.buttons["plan-exercise-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertTrue((first.value as? String)?.contains("3 sets") == true)
+        XCTAssertEqual(try firstPlannedSetCount(), initialCount - 1)
     }
 
     func testEditedSetsCarryIntoSessionWithoutChangingLaterSets() throws {
@@ -295,6 +295,13 @@ final class AdjustSetsUITests: XCTestCase {
                 NSPredicate(format: "label CONTAINS[c] 'The work'")
             ).firstMatch.waitForExistence(timeout: 3),
             "Workout tab should load today's plan")
+    }
+
+    private func firstPlannedSetCount() throws -> Int {
+        let first = app.buttons["plan-exercise-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let summary = try XCTUnwrap(first.value as? String)
+        return try XCTUnwrap(summary.split(separator: " ").first.flatMap { Int($0) })
     }
 
     private func openExerciseDetailSheet() {
