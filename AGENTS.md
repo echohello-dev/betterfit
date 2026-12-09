@@ -71,6 +71,7 @@ When using UIViewRepresentable:
 - **25%** are SwiftUI-only (startups, greenfield projects)
 
 ## Fast workflows (use `mise`)
+- Keep GitHub Actions `run` steps to one `mise run <task>` command. Put CI logic in Python scripts with unit tests under `scripts/tests/`. Run `mise run check:ci` after workflow changes.
 - Install tools: `mise install`
 - After making changes, run lint first: `mise run lint` (quicker feedback before building)
 - Build SwiftPM package: `mise run build` (runs `swift build`)

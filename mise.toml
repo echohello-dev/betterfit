@@ -71,6 +71,18 @@ run = "swift build"
 description = "Check package boundaries from ADR 0004 (requires XcodeGen and Swift)"
 run = "python3 -B scripts/check_package_boundaries.py"
 
+[tasks."check:ci"]
+description = "Check mise task entry points and credential boundaries in GitHub workflows"
+run = "uv run --python 3.13 --script scripts/check_ci_workflows.py"
+
+[tasks."ios:setup:ci"]
+description = "Install XcodeGen on a macOS CI runner"
+run = "brew install xcodegen"
+
+[tasks."ios:app-store"]
+description = "Run the configured App Store release operation"
+run = "python3 -B scripts/app_store_ci.py"
+
 [tasks."ios:archive"]
 description = "Validate explicit beta configuration and create a signed Release/device archive without uploading"
 run = "python3 scripts/testflight_archive.py"
