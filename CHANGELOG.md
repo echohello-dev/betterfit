@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.12.0](https://github.com/echohello-dev/betterfit/compare/v1.11.2...v1.12.0) (2026-12-09)
+
+
+### Features
+
+* **ios:** add saved gym settings ([#146](https://github.com/echohello-dev/betterfit/issues/146)) ([fd16621](https://github.com/echohello-dev/betterfit/commit/fd166215c53b01dbb25235b4ac2344465cd18870))
+* **ios:** align workout start and editing ([#148](https://github.com/echohello-dev/betterfit/issues/148)) ([d678887](https://github.com/echohello-dev/betterfit/commit/d678887a957a0971e3d80b490d0f62775067afc3))
+* **ios:** expand the workout exercise catalogue ([#150](https://github.com/echohello-dev/betterfit/issues/150)) ([2c7bd36](https://github.com/echohello-dev/betterfit/commit/2c7bd362924e1355b1e2f8fd2c2632e776dc878b))
+* **ios:** give the plan header weekday artwork ([#152](https://github.com/echohello-dev/betterfit/issues/152)) ([8d3aa27](https://github.com/echohello-dev/betterfit/commit/8d3aa27845fc51da5b7275bed289882923da8be8))
+* **ios:** guide first-run training setup ([#147](https://github.com/echohello-dev/betterfit/issues/147)) ([8ad1106](https://github.com/echohello-dev/betterfit/commit/8ad11062870bf301507df192c15ffea9ecb64ff7))
+* **ios:** open active workouts in a dedicated drawer ([#153](https://github.com/echohello-dev/betterfit/issues/153)) ([abe78a4](https://github.com/echohello-dev/betterfit/commit/abe78a443d0e04ee64a6f80b68e6c5244fde1f7d))
+* **ios:** refine workout previews and set feedback ([#151](https://github.com/echohello-dev/betterfit/issues/151)) ([e941012](https://github.com/echohello-dev/betterfit/commit/e941012627a62097ce36b6a1351a132cb3cfc41a))
+* **ios:** use rigged exercise demos in workouts ([#149](https://github.com/echohello-dev/betterfit/issues/149)) ([ddc09c5](https://github.com/echohello-dev/betterfit/commit/ddc09c58e4a39324dfed415cf7e1326bd9934d25))
+
+
+### Bug Fixes
+
+* **ios:** tighten workout dock spacing and improve light mode contrast ([#143](https://github.com/echohello-dev/betterfit/issues/143)) ([2a084d2](https://github.com/echohello-dev/betterfit/commit/2a084d2cc93b12c813a9aea0e2b764fa310ce7e4))
+
 ## [1.11.2](https://github.com/echohello-dev/betterfit/compare/v1.11.1...v1.11.2) (2026-12-01)
 
 
