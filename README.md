@@ -30,6 +30,13 @@ BetterFit opens on today's plan. The header carries the weekday, the session nam
 
 <p align="center"><sub>Plan · Suggested workout · Live session · Recovery</sub></p>
 
+<p align="center">
+  <img src="docs/assets/readme/open-workout.gif" width="240" alt="From today's Push Day plan, scroll to Legs A and open the suggested workout." />
+  <img src="docs/assets/readme/log-set.gif" width="240" alt="Live back squat. Logging the set starts the rest timer." />
+</p>
+
+<p align="center"><sub>Open a suggested workout · Log the set</sub></p>
+
 1. On the plan, tap the gym name to set the location and the equipment you have.
 2. Open a suggested workout. It comes up over the plan with the exercise list. **Use plan** keeps that session. **Start workout** begins it.
 3. **Start workout** opens the live session: the current exercise demo, the set you are on, and **Log**.
