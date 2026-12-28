@@ -18,16 +18,22 @@
 BetterFit opens on today's plan. The header carries the weekday, the session name, and the exercise count, planned minutes, and muscle groups. Each row shows a rigged form demo, the sets, and the target weight.
 
 <p align="center">
+  <img src="docs/assets/readme/plan.png" width="240" alt="Push Day plan with exercise demos, My gym, and a yellow Start workout button." />
+  <img src="docs/assets/readme/workout.png" width="240" alt="Suggested Legs A workout with Close, Use plan, and Start workout." />
+</p>
+
+<p align="center">
+  <img src="docs/assets/readme/session.png" width="240" alt="Live Back squat session with the form demo, 220.5 lb for 5 reps, and Log." />
   <img src="docs/assets/readme/body.png" width="240" alt="Body tab with 96% overall recovery and a yellow bar for each muscle group." />
 </p>
 
-<p align="center">Open <strong>Body</strong> for overall recovery and the same reading on every muscle group.</p>
+<p align="center">Today's plan, a suggested workout, the live session, and recovery.</p>
 
 ## How a workout starts
 
 1. On the plan, tap the gym name to set the location and the equipment you have.
-2. Tap a training day, or open a suggested workout. A drawer rises over the plan with the exercise list. **Use plan** keeps that session. **Start workout** begins it.
-3. **Start workout** opens the live session in its own drawer: the current exercise demo, the set you are on, and **Log**.
+2. Open a suggested workout. It comes up over the plan with the exercise list. **Use plan** keeps that session. **Start workout** begins it.
+3. **Start workout** opens the live session: the current exercise demo, the set you are on, and **Log**.
 4. Swipe an exercise row to edit its sets, swap it, or remove it.
 
 ## Design language
