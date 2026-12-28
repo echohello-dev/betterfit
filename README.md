@@ -13,49 +13,26 @@
 
 ---
 
-## Your next workout, first
-
-<p align="center">
-  <img src="docs/assets/screenshots/workout-home@2x.png" width="240" alt="The BetterFit Workout tab with the weekly conclusion, next session, and one-tap start." />
-</p>
-
-<p align="center"><em>Lead with the next action: the Workout tab opens on what you're about to do.</em></p>
-
----
-
-## What it is, really
-
-BetterFit is a calm, dark-first training surface for iPhone and Apple Watch. It helps you decide what to train, move through a session with less friction, understand recovery, and keep building momentum. It speaks like a knowledgeable training partner standing nearby: short, direct, and useful. Never a drill sergeant, influencer, clinical dashboard, or neon fitness game.
-
-The interface is built around a single rule: **lead with the next action or conclusion**. Stats are context, never the headline. Recovery is colour *and* text, never colour alone. Identity yellow is reserved for brand moments; ordinary product screens use ember for the one primary action.
-
----
-
 ## A look inside
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/screenshots/plan-week@2x.png" width="250" alt="The Plan tab with a week strip, today's workout, sets, weight, and muscle recovery." />
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/screenshots/profile-health@2x.png" width="250" alt="The Me tab with the brand mark, account action, health overview, and 24-day streak." />
-    </td>
-  </tr>
-</table>
+BetterFit opens on today's plan. The header carries the weekday, the session name, and the exercise count, planned minutes, and muscle groups. Each row shows a rigged form demo, the sets, and the target weight.
 
-- **Plan your week and see what's sore.** Today's exercises carry sets and target weight; the body-map companion pairs recovery colour with a written headline.
-- **Read your health overview in one glance.** BMI, strength score, resting heart rate, and active calories lead with the value and a short label.
+<p align="center">
+  <img src="docs/assets/readme/body.png" width="240" alt="Body tab with 96% overall recovery and a yellow bar for each muscle group." />
+</p>
 
----
+<p align="center">Open <strong>Body</strong> for overall recovery and the same reading on every muscle group.</p>
+
+## How a workout starts
+
+1. On the plan, tap the gym name to set the location and the equipment you have.
+2. Tap a training day, or open a suggested workout. A drawer rises over the plan with the exercise list. **Use plan** keeps that session. **Start workout** begins it.
+3. **Start workout** opens the live session in its own drawer: the current exercise demo, the set you are on, and **Log**.
+4. Swipe an exercise row to edit its sets, swap it, or remove it.
 
 ## Design language
 
-- **Identity: BetterFit yellow `#FFD60A` + black.** Reserved for high-impact brand moments, launch surfaces, and achievements.
-- **Product: near-black `#0B0B0D` + ember `#FF5A3C`.** Calm training screens with one clear primary action.
-- **Recovery: blue to green to amber to red.** Semantic status, always paired with a written label.
-
-Yellow gives BetterFit its identity, but it does not flood every screen. The product stays dark and focused so workout information remains easy to scan between sets. Ember marks the action to take next.
+BetterFit yellow (`#FFD60A`) with black ink is the primary action: start a workout, log a set, save a change. Recovery uses that same yellow plus the written state and a percentage, so the bar is never the only signal.
 
 ---
 
@@ -64,7 +41,7 @@ Yellow gives BetterFit its identity, but it does not flood every screen. The pro
 - **Decide what to train.** Recommended sessions pull from your plan, history, equipment, and recovery.
 - **Run it on your wrist.** The watchOS companion ships big buttons, sets/reps on the wrist, haptics on set completion, and a rest timer that survives the screen-off state.
 - **Adapt as you go.** The AI adaptation engine adjusts volume, intensity, and exercise selection based on what you actually completed.
-- **See recovery, not just history.** A full body-map view of muscle recovery with semantic colour and accessible labels.
+- **See recovery, not just history.** Overall recovery and a labelled percentage for each muscle group.
 - **Swap equipment on the fly.** Barbell taken? The equipment swap manager suggests equivalents from what you have available.
 - **Reminders that respect you.** Personalised workout reminders with snooze, never shaming, never missable.
 
