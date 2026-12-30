@@ -156,12 +156,14 @@ public class BetterFit {
                 longestStreak: streakData.longestStreak,
                 lastWorkoutDate: streakData.lastWorkoutDate
             )
-        } else if !fallbackWorkouts.isEmpty {
-            let summary = WorkoutHistorySummary(workouts: fallbackWorkouts, now: Date())
+        } else {
+            let creditedWorkouts = fallbackWorkouts.filter(\.earnsTrainingCredit)
+            guard !creditedWorkouts.isEmpty else { return }
+            let summary = WorkoutHistorySummary(workouts: creditedWorkouts, now: Date())
             socialManager.restoreStreak(
                 currentStreak: summary.streak,
                 longestStreak: summary.streak,
-                lastWorkoutDate: fallbackWorkouts.map(\.date).max()
+                lastWorkoutDate: creditedWorkouts.map(\.date).max()
             )
         }
     }
@@ -216,13 +218,14 @@ public class BetterFit {
             return currentWorkouts
         }
 
-        // Finishing with nothing logged keeps the record but earns no training credit
-        let hasLoggedSets = workout.completedSetCount > 0
-        if hasLoggedSets {
+        // Finishing a set-based session with nothing logged keeps the record
+        // but earns no training credit; non-set modalities remain credited.
+        let earnsCredit = workout.earnsTrainingCredit
+        if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             socialManager.recordWorkout(date: workout.date)
         }
-        let writesHealthKit = saveToHealthKit && hasLoggedSets
+        let writesHealthKit = saveToHealthKit && earnsCredit
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
@@ -258,9 +261,10 @@ public class BetterFit {
         }
 
         // Analyze and adapt plan if needed
-        if hasLoggedSets, let activePlan = planManager.getActivePlan() {
+        if earnsCredit, let activePlan = planManager.getActivePlan() {
+            let creditedHistory = history.filter(\.earnsTrainingCredit)
             let adaptations = aiAdaptationService.analyzePerformance(
-                workouts: history,
+                workouts: creditedHistory,
                 currentPlan: activePlan
             )
 

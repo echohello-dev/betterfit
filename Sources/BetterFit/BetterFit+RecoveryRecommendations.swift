@@ -19,7 +19,7 @@ extension BetterFit {
 
         let recentWorkouts = getWorkoutHistory().filter { $0.date >= cutoff && $0.date <= date }
         let avoidedRegions = Set(recentWorkouts.flatMap { session in
-            session.completedExercises.flatMap { $0.exercise.muscleGroups.map(\.bodyMapRegion) }
+            session.creditedExercises.flatMap { $0.exercise.muscleGroups.map(\.bodyMapRegion) }
         })
         guard !avoidedRegions.isEmpty else { return workout }
 

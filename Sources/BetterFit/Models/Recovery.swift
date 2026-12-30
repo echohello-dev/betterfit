@@ -13,9 +13,9 @@ public struct BodyMapRecovery: Codable, Equatable {
         self.lastUpdated = lastUpdated
     }
 
-    /// Update each body region with a logged set once per recorded workout.
+    /// Update each body region with performed work once per recorded workout.
     public mutating func recordWorkout(_ workout: Workout, at date: Date = Date()) {
-        let workedRegions = Set(workout.completedExercises.flatMap { workoutExercise in
+        let workedRegions = Set(workout.creditedExercises.flatMap { workoutExercise in
             workoutExercise.exercise.muscleGroups.map { group in
                 BodyRegion(rawValue: group.bodyMapRegion) ?? .other
             }
