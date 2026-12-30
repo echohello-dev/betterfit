@@ -6,9 +6,11 @@ import Testing
 struct AsyncPersistenceLoadTests {
     private enum StubError: Error {
         case profileReadFailed
+        case streakReadFailed
     }
 
-    @Test func notifiesHistoryEvenWhenLaterProfileReadFails() async throws {
+    @Test(arguments: [true, false])
+    func restoresHistoryAndStreakDespiteProfileFailure(hasSavedStreak: Bool) async throws {
         let bench = Exercise(
             name: "Bench Press",
             equipmentRequired: .barbell,
@@ -26,7 +28,7 @@ struct AsyncPersistenceLoadTests {
             duration: 1800,
             isCompleted: true
         )
-        let persistence = FailingProfilePersistenceService(workouts: [savedWorkout])
+        let persistence = FailingProfilePersistenceService(workouts: [savedWorkout], hasSavedStreak: hasSavedStreak)
 
         let (notifications, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
         let token = NotificationCenter.default.addObserver(
@@ -52,13 +54,17 @@ struct AsyncPersistenceLoadTests {
         try #require(received != nil, "Timed out waiting for history notification after profile failure")
 
         #expect(betterFit.getWorkoutHistory().map(\.id) == [savedWorkout.id])
-        #expect(betterFit.socialManager.getCurrentStreak() == 1)
+        #expect(betterFit.socialManager.getCurrentStreak() == (hasSavedStreak ? 2 : 1))
+        #expect(betterFit.socialManager.getLongestStreak() == (hasSavedStreak ? 20 : 1))
     }
 
     private final class FailingProfilePersistenceService: PersistenceProtocol {
         private let workouts: [Workout]
 
-        init(workouts: [Workout]) {
+        private let hasSavedStreak: Bool
+
+        init(workouts: [Workout], hasSavedStreak: Bool) {
+            self.hasSavedStreak = hasSavedStreak
             self.workouts = workouts
         }
 
@@ -81,7 +87,8 @@ struct AsyncPersistenceLoadTests {
         func getStreakData() async throws -> (
             currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?
         ) {
-            (0, 0, nil)
+            guard hasSavedStreak else { throw StubError.streakReadFailed }
+            return (2, 20, workouts.first?.date)
         }
         func clearAllData() async throws {}
     }
