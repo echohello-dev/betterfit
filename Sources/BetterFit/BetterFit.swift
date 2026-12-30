@@ -33,6 +33,11 @@ public class BetterFit {
 
     public let persistenceService: PersistenceProtocol
 
+    // MARK: - Notifications
+
+    /// Posted on the main queue whenever persisted or in-memory workout history changes.
+    public static let historyDidChangeNotification = Notification.Name("BetterFit.historyDidChange")
+
     // MARK: - State
 
     private var workoutHistory: [Workout] = []
@@ -56,25 +61,49 @@ public class BetterFit {
         self.imageService = EquipmentImageService()
         self.healthKitService = HealthKitService()
 
-        // Load persisted data
-        Task {
-            await loadPersistedData()
+        if let localPersistence = self.persistenceService as? LocalPersistenceService {
+            hydrateFromLocalPersistence(localPersistence)
+        } else {
+            // Load persisted data asynchronously for remote/custom persistence services
+            Task {
+                await loadPersistedData()
+            }
         }
     }
 
     // MARK: - Data Loading
+
+    private func hydrateFromLocalPersistence(_ localPersistence: LocalPersistenceService) {
+        do {
+            let persistedWorkouts = try localPersistence.getWorkoutsSynchronously()
+            mergePersistedWorkouts(persistedWorkouts)
+
+            if let profile = try localPersistence.getUserProfileSynchronously() {
+                socialManager.updateUserProfile(profile)
+            }
+
+            let streakData = localPersistence.getStreakDataSynchronously()
+            restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
+
+            if let activePlan = try localPersistence.getActivePlanSynchronously() {
+                planManager.updatePlan(activePlan)
+            }
+
+            let templates = try localPersistence.getTemplatesSynchronously()
+            for template in templates {
+                templateManager.addTemplate(template)
+            }
+        } catch {
+            print("Failed to load local persisted data: \(error)")
+        }
+    }
 
     /// Load persisted data from storage
     private func loadPersistedData() async {
         do {
             // Load workout history
             let persistedWorkouts = try await persistenceService.getWorkouts()
-            withWorkoutHistory { currentWorkouts in
-                let persistedIds = Set(persistedWorkouts.map(\.id))
-                currentWorkouts = persistedWorkouts + currentWorkouts.filter {
-                    !persistedIds.contains($0.id)
-                }
-            }
+            mergePersistedWorkouts(persistedWorkouts)
 
             // Load user profile
             if let profile = try await persistenceService.getUserProfile() {
@@ -82,8 +111,8 @@ public class BetterFit {
             }
 
             // Load streak data
-            _ = try await persistenceService.getStreakData()
-            // Update social manager with streak data (implementation depends on SocialManager API)
+            let streakData = try await persistenceService.getStreakData()
+            restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
 
             // Load active plan
             if let activePlan = try await persistenceService.getActivePlan() {
@@ -102,8 +131,44 @@ public class BetterFit {
                 // bodyMapManager.setRecovery(recovery)
             }
 
+            notifyHistoryDidChange()
         } catch {
             print("Failed to load persisted data: \(error)")
+        }
+    }
+
+    private func mergePersistedWorkouts(_ persistedWorkouts: [Workout]) {
+        withWorkoutHistory { currentWorkouts in
+            let persistedIds = Set(persistedWorkouts.map(\.id))
+            currentWorkouts = persistedWorkouts + currentWorkouts.filter {
+                !persistedIds.contains($0.id)
+            }
+        }
+    }
+
+    private func restoreStreak(
+        _ streakData: (currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?),
+        fallbackWorkouts: [Workout]
+    ) {
+        if streakData.lastWorkoutDate != nil || streakData.currentStreak > 0 || streakData.longestStreak > 0 {
+            socialManager.restoreStreak(
+                currentStreak: streakData.currentStreak,
+                longestStreak: streakData.longestStreak,
+                lastWorkoutDate: streakData.lastWorkoutDate
+            )
+        } else if !fallbackWorkouts.isEmpty {
+            let summary = WorkoutHistorySummary(workouts: fallbackWorkouts, now: Date())
+            socialManager.restoreStreak(
+                currentStreak: summary.streak,
+                longestStreak: summary.streak,
+                lastWorkoutDate: fallbackWorkouts.map(\.date).max()
+            )
+        }
+    }
+
+    private func notifyHistoryDidChange() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Self.historyDidChangeNotification, object: self)
         }
     }
 
@@ -137,27 +202,18 @@ public class BetterFit {
         autoTrackingService.stopTracking()
     }
 
-/// Complete a workout
+    /// Complete a workout
     /// - Parameters:
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
     public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) {
         autoTrackingService.stopTracking()
 
-        // Record in history
+        // Record in history (replace if same ID already exists so retries don't duplicate)
         let history = withWorkoutHistory { currentWorkouts in
+            currentWorkouts.removeAll { $0.id == workout.id }
             currentWorkouts.append(workout)
             return currentWorkouts
-        }
-
-        // Persist workout
-        Task {
-            try? await persistenceService.saveWorkout(workout)
-
-            // Save to HealthKit (skip for demo data)
-            if saveToHealthKit {
-                _ = await healthKitService.saveWorkout(workout)
-            }
         }
 
         // Update recovery map
@@ -166,15 +222,37 @@ public class BetterFit {
         // Update streak
         socialManager.recordWorkout(date: workout.date)
 
-        // Persist user profile, streak data, and recovery map
-        Task {
-            try? await persistenceService.saveUserProfile(socialManager.getUserProfile())
-            try? await persistenceService.saveStreakData(
+        // Persist workout, user profile, streak data, and recovery map
+        if let localPersistence = persistenceService as? LocalPersistenceService {
+            try? localPersistence.saveWorkoutSynchronously(workout)
+            try? localPersistence.saveUserProfileSynchronously(socialManager.getUserProfile())
+            localPersistence.saveStreakDataSynchronously(
                 currentStreak: socialManager.getCurrentStreak(),
                 longestStreak: socialManager.getLongestStreak(),
                 lastWorkoutDate: socialManager.getLastWorkoutDate()
             )
-            try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+            try? localPersistence.saveBodyMapRecoverySynchronously(bodyMapManager.getRecoveryMap())
+            if saveToHealthKit {
+                Task {
+                    _ = await healthKitService.saveWorkout(workout)
+                }
+            }
+        } else {
+            Task {
+                try? await persistenceService.saveWorkout(workout)
+                if saveToHealthKit {
+                    _ = await healthKitService.saveWorkout(workout)
+                }
+            }
+            Task {
+                try? await persistenceService.saveUserProfile(socialManager.getUserProfile())
+                try? await persistenceService.saveStreakData(
+                    currentStreak: socialManager.getCurrentStreak(),
+                    longestStreak: socialManager.getLongestStreak(),
+                    lastWorkoutDate: socialManager.getLastWorkoutDate()
+                )
+                try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+            }
         }
 
         // Analyze and adapt plan if needed
@@ -195,6 +273,8 @@ public class BetterFit {
                 }
             }
         }
+
+        notifyHistoryDidChange()
     }
 
     /// Get workout history

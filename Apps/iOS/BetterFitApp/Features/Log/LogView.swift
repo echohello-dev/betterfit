@@ -1,27 +1,55 @@
 import BetterFit
 import SwiftUI
 
-// MARK: - Log — streak, consistency, month ledger
+// MARK: - Log — streak, consistency, workout history ledger
 
 struct LogView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
+
     let betterFit: BetterFit
     let theme: AppTheme
 
+    @State private var history: [Workout] = []
+    @State private var streak: Int = 0
     @State private var showAddPast = false
 
-    private var streak: Int {
-        betterFit.socialManager.getCurrentStreak()
+    private var weightUnit: WeightUnitSetting {
+        WeightUnitSetting(rawValue: weightUnitRaw) ?? .lbs
     }
 
-    private var history: [Workout] {
-        betterFit.getWorkoutHistory().sorted { $0.date > $1.date }
-    }
-
-    private var monthTitle: String {
+    private var currentMonthTitle: String {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM"
         return formatter.string(from: Date())
+    }
+
+    private var monthSections: [WorkoutLogFormatting.MonthSection] {
+        WorkoutLogFormatting.groupByMonth(history)
+    }
+
+    private var streakDates: Set<Date> {
+        guard streak > 0 else { return [] }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let workoutDays = Set(history.map { cal.startOfDay(for: $0.date) })
+        guard let anchor = workoutDays.contains(today)
+            ? today
+            : cal.date(byAdding: .day, value: -1, to: today),
+            workoutDays.contains(anchor)
+        else {
+            return []
+        }
+        var active: Set<Date> = []
+        var cursor = anchor
+        for _ in 0..<streak {
+            if workoutDays.contains(cursor) {
+                active.insert(cursor)
+            }
+            guard let previous = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = previous
+        }
+        return active
     }
 
     private var heatmapValues: [Int] {
@@ -52,37 +80,13 @@ struct LogView: View {
                 LogContributionHeatmap(values: heatmapValues)
                     .padding(.vertical, 4)
 
-                BFSectionRule(
-                    label: monthTitle,
-                    trailing: "\(monthSessions.count) sessions"
-                )
-
-                if monthLedger.isEmpty {
-                    BFEmptyState(
-                        systemImage: "calendar",
-                        title: "No sessions this month",
-                        message: "Completed workouts show up here."
-                    )
-                } else {
-                    ForEach(Array(monthLedger.enumerated()), id: \.offset) { _, entry in
-                        dayRow(entry)
-                    }
-                }
+                historySections
 
                 BFAddRow(label: "Log a past workout") {
                     showAddPast = true
                 }
 
-                BFSectionRule(label: "All time")
-                BFLedgerRow(systemImage: "dumbbell.fill", title: "Sessions") {
-                    BFLedgerTrailing(value: "\(history.count)")
-                }
-                BFLedgerRow(systemImage: "scalemass.fill", title: "Volume lifted") {
-                    BFLedgerTrailing(value: totalVolumeLabel, meta: "kg")
-                }
-                BFLedgerRow(systemImage: "clock.fill", title: "Time training") {
-                    BFLedgerTrailing(value: totalHoursLabel, meta: totalHoursUnit)
-                }
+                allTimeSection
             }
             .padding(.horizontal, BFSpacing.pageHorizontal)
             .padding(.bottom, 110)
@@ -100,103 +104,124 @@ struct LogView: View {
             Text("Log a past workout")
                 .presentationDetents([.medium])
         }
+        .onAppear {
+            refreshHistory()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BetterFit.historyDidChangeNotification)) { _ in
+            refreshHistory()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { _ in
+            refreshHistory()
+        }
     }
 
-    // MARK: - Month ledger
+    // MARK: - History Sections
 
-    private struct DayEntry: Identifiable {
-        let id = UUID()
-        let day: Int
-        let name: String
-        let meta: String?
-        let volume: String?
-        let isRest: Bool
-        let isToday: Bool
-        let inStreak: Bool
-    }
-
-    private var monthSessions: [Workout] {
-        let cal = Calendar.current
-        let now = Date()
-        return history.filter { cal.isDate($0.date, equalTo: now, toGranularity: .month) }
-    }
-
-    private var monthLedger: [DayEntry] {
-        let cal = Calendar.current
-        var entries: [DayEntry] = []
-
-        for (idx, workout) in monthSessions.prefix(14).enumerated() {
-            let day = cal.component(.day, from: workout.date)
-            let mins = Int((workout.duration ?? 0) / 60)
-            let vol = workout.exercises.reduce(0.0) { sum, ex in
-                sum + ex.sets.reduce(0.0) { $0 + (Double($1.reps) * ($1.weight ?? 0)) }
+    @ViewBuilder
+    private var historySections: some View {
+        if monthSections.isEmpty {
+            BFSectionRule(label: currentMonthTitle, trailing: "0 sessions")
+            BFEmptyState(
+                systemImage: "calendar",
+                title: "No workouts logged yet",
+                message: "Completed workouts show up here. Tap any session to inspect sets, weights, and volume."
+            )
+            .accessibilityIdentifier("log-empty-state")
+        } else {
+            let activeStreakDays = streakDates
+            ForEach(monthSections) { section in
+                BFSectionRule(
+                    label: section.title,
+                    trailing: section.sessionCountLabel
+                )
+                ForEach(section.workouts) { workout in
+                    sessionLink(workout, activeStreakDays: activeStreakDays)
+                }
             }
-            entries.append(DayEntry(
+        }
+    }
+
+    private func sessionLink(_ workout: Workout, activeStreakDays: Set<Date>) -> some View {
+        let cal = Calendar.current
+        let day = cal.component(.day, from: workout.date)
+        let startOfDay = cal.startOfDay(for: workout.date)
+        let isToday = cal.isDateInToday(workout.date)
+        let inStreak = activeStreakDays.contains(startOfDay)
+        let meta = WorkoutLogFormatting.sessionRowMeta(for: workout)
+        let volume = WorkoutLogFormatting.compactVolume(
+            kilograms: workout.completedVolumeKilograms,
+            unit: weightUnit
+        )
+
+        return NavigationLink {
+            WorkoutLogDetailView(workout: workout, theme: theme)
+        } label: {
+            LogSessionRow(
                 day: day,
                 name: workout.name,
-                meta: mins > 0 ? "\(mins) min · \(workout.exercises.count) exercises" : "\(workout.exercises.count) exercises",
-                volume: vol > 0 ? String(format: "%.1fk", vol / 1000) : nil,
-                isRest: false,
-                isToday: cal.isDateInToday(workout.date),
-                inStreak: idx < max(streak, 1)
-            ))
+                meta: meta,
+                volume: volume,
+                unitLabel: weightUnit.rawValue,
+                isToday: isToday,
+                inStreak: inStreak
+            )
         }
-        return entries
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(sessionAccessibilityLabel(workout: workout, meta: meta, volume: volume))
+        .accessibilityHint("Opens saved workout details")
+        .accessibilityIdentifier("log-workout-row-\(workout.id.uuidString)")
     }
 
-    private func dayRow(_ entry: DayEntry) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(entry.inStreak ? BFColors.accent : Color.clear)
-                    .frame(width: 32, height: 32)
-                Text("\(entry.day)")
-                    .font(.system(size: 14, weight: .bold).monospacedDigit())
-                    .foregroundStyle(
-                        entry.inStreak
-                            ? BFColors.accentInk
-                            : entry.isToday
-                            ? BFColors.accentText(for: colorScheme)
-                            : BFColors.textTertiary(for: colorScheme)
-                    )
-            }
-            .frame(width: 32)
+    // MARK: - All-Time Stats
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(entry.name)
-                        .font(BFTypography.bodyEmphasis)
-                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    Spacer()
-                    if let volume = entry.volume {
-                        HStack(spacing: 2) {
-                            Text(volume)
-                                .font(BFTypography.subheadlineEmphasis)
-                                .monospacedDigit()
-                            Text("kg")
-                                .font(BFTypography.caption)
-                                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-                        }
-                        .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    }
-                }
-                if let meta = entry.meta {
-                    Text(meta)
-                        .font(BFTypography.footnote)
-                        .foregroundStyle(BFColors.textSecondary(for: colorScheme))
-                }
+    private var allTimeSection: some View {
+        let totalDuration = WorkoutLogFormatting.totalDuration(history.totalValidDuration)
+        let totalVolume = WorkoutLogFormatting.compactVolume(
+            kilograms: history.totalCompletedVolumeKilograms,
+            unit: weightUnit
+        )
+
+        return Group {
+            BFSectionRule(label: "All time")
+
+            BFLedgerRow(systemImage: "dumbbell.fill", title: "Sessions") {
+                BFLedgerTrailing(value: "\(history.count)")
+                    .accessibilityIdentifier("log-total-sessions-value")
             }
-        }
-        .padding(.vertical, 14)
-        .opacity(entry.isRest ? 0.45 : 1)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(BFColors.separator(for: colorScheme))
-                .frame(height: 1)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("log-total-sessions")
+
+            BFLedgerRow(systemImage: "scalemass.fill", title: "Volume lifted") {
+                BFLedgerTrailing(
+                    value: totalVolume ?? "—",
+                    meta: totalVolume == nil ? nil : weightUnit.rawValue
+                )
+                .accessibilityIdentifier("log-total-volume-value")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("log-total-volume")
+
+            BFLedgerRow(systemImage: "clock.fill", title: "Time training") {
+                BFLedgerTrailing(value: totalDuration.value, meta: totalDuration.unit)
+                    .accessibilityIdentifier("log-total-time-value")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("log-total-time")
         }
     }
 
-    // MARK: - Stats
+    // MARK: - Data & Helpers
+
+    private func refreshHistory() {
+        let loaded = betterFit.getWorkoutHistory().sorted { $0.date > $1.date }
+        history = loaded
+        if loaded.isEmpty {
+            streak = betterFit.socialManager.getCurrentStreak()
+        } else {
+            streak = WorkoutHistorySummary(workouts: loaded, now: Date()).streak
+        }
+    }
 
     private var streakNote: String {
         if streak == 0 {
@@ -205,25 +230,89 @@ struct LogView: View {
         return "Keep going. Consistency compounds — one session at a time."
     }
 
-    private var totalVolumeLabel: String {
-        let vol = history.reduce(0.0) { sum, workout in
-            sum + workout.exercises.reduce(0.0) { exerciseTotal, ex in
-                exerciseTotal + ex.sets.reduce(0.0) { $0 + (Double($1.reps) * ($1.weight ?? 0)) }
+    private func sessionAccessibilityLabel(
+        workout: Workout,
+        meta: String,
+        volume: String?
+    ) -> String {
+        let dateText = workout.date.formatted(.dateTime.day().month(.abbreviated))
+        if let volume {
+            return "\(workout.name), \(dateText), \(meta), \(volume) \(weightUnit.rawValue)"
+        }
+        return "\(workout.name), \(dateText), \(meta)"
+    }
+}
+
+// MARK: - Session Row
+
+private struct LogSessionRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let day: Int
+    let name: String
+    let meta: String
+    let volume: String?
+    let unitLabel: String
+    let isToday: Bool
+    let inStreak: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(inStreak ? BFColors.accent : Color.clear)
+                    .frame(width: 32, height: 32)
+                Text("\(day)")
+                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                    .foregroundStyle(
+                        inStreak
+                            ? BFColors.accentInk
+                            : isToday
+                            ? BFColors.accentText(for: colorScheme)
+                            : BFColors.textTertiary(for: colorScheme)
+                    )
+            }
+            .frame(width: 32)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(BFTypography.bodyEmphasis)
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                    .lineLimit(2)
+
+                Text(meta)
+                    .font(BFTypography.footnote)
+                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 8) {
+                if let volume {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(volume)
+                            .font(BFTypography.subheadlineEmphasis)
+                            .monospacedDigit()
+                            .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                        Text(unitLabel)
+                            .font(BFTypography.caption)
+                            .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                    }
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
             }
         }
-        if vol >= 1_000_000 { return String(format: "%.2fM", vol / 1_000_000) }
-        if vol >= 1000 { return String(format: "%.0fk", vol / 1000) }
-        return vol > 0 ? String(format: "%.0f", vol) : "—"
-    }
-
-    private var totalHoursLabel: String {
-        let secs = history.reduce(0.0) { $0 + ($1.duration ?? 0) }
-        let hours = secs / 3600
-        return hours > 0 ? String(format: "%.0f", hours) : "—"
-    }
-
-    private var totalHoursUnit: String {
-        totalHoursLabel == "1" ? "hour" : "hours"
+        .padding(.vertical, 14)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(BFColors.separator(for: colorScheme))
+                .frame(height: 1)
+        }
     }
 }
 
