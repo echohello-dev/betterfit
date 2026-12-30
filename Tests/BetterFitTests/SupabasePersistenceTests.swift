@@ -151,6 +151,62 @@ final class SupabasePersistenceTests: XCTestCase {
         XCTAssertTrue(others.isEmpty)
     }
 
+    @MainActor
+    func testGuestHistoryStaysLocalAcrossAccountSwitchAndRelaunch() async throws {
+        let suite = "betterfit.guest-retention.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guest = LocalPersistenceService(userDefaults: defaults)
+        let guestWorkout = Workout(name: "Guest only", exercises: [WorkoutExercise(
+            exercise: exercise, sets: [ExerciseSet(reps: 8, weight: 10, isCompleted: true)])], isCompleted: true)
+        let guestApp = BetterFit(persistenceService: guest)
+        XCTAssertTrue(guestApp.completeWorkout(guestWorkout, saveToHealthKit: false))
+
+        let stub = SupabaseStub()
+        let client = try await stub.client(userID: alice)
+        let first = SupabasePersistenceService(supabaseClient: client, accountID: alice, storageRoot: root)
+        let signedIn = BetterFit(persistenceService: first)
+        await signedIn.initialLoad?.value
+        XCTAssertTrue(signedIn.getWorkoutHistory().isEmpty)
+        XCTAssertTrue(stub.rows("workouts").isEmpty, "Signing in must not upload guest workouts under #168")
+        let firstWorkout = Workout(name: "Account A", isCompleted: true)
+        try await first.saveWorkout(firstWorkout)
+
+        // Await an actual auth-client account change before selecting the new
+        // destination. The old service must not follow that client into B.
+        _ = try await client.auth.signIn(email: "\(bob.uuidString)@example.com", password: "x")
+        do {
+            _ = try await first.getWorkouts()
+            XCTFail("An A-bound service must reject the new B session")
+        } catch {}
+        do {
+            try await first.saveWorkout(Workout(name: "Wrong destination"))
+            XCTFail("An A-bound service must not write to B after the async switch")
+        } catch {}
+        let second = SupabasePersistenceService(supabaseClient: client, accountID: bob, storageRoot: root)
+        let secondApp = BetterFit(persistenceService: second)
+        await secondApp.initialLoad?.value
+        XCTAssertTrue(secondApp.getWorkoutHistory().isEmpty)
+        let secondWorkout = Workout(name: "Account B", isCompleted: true)
+        try await second.saveWorkout(secondWorkout)
+
+        let returnedGuest = BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        XCTAssertEqual(returnedGuest.getWorkoutHistory().map(\.id), [guestWorkout.id])
+        let retainedRecovery = try await guest.getBodyMapRecovery()
+        XCTAssertEqual(retainedRecovery?.regions[.chest], .fatigued)
+        XCTAssertEqual(try guest.getWorkoutsSynchronously().map(\.id), [guestWorkout.id])
+
+        let relaunchedA = BetterFit(persistenceService: try await service(stub, alice))
+        let relaunchedB = BetterFit(persistenceService: try await service(stub, bob))
+        await relaunchedA.initialLoad?.value
+        await relaunchedB.initialLoad?.value
+        XCTAssertEqual(relaunchedA.getWorkoutHistory().map(\.id), [firstWorkout.id])
+        XCTAssertEqual(relaunchedB.getWorkoutHistory().map(\.id), [secondWorkout.id])
+        XCTAssertEqual(stub.rows("workouts").count, 2)
+        XCTAssertFalse(stub.rows("workouts").contains { $0["name"] as? String == guestWorkout.name })
+        XCTAssertEqual(BetterFit(persistenceService: guest).getWorkoutHistory().map(\.id), [guestWorkout.id])
+    }
+
     func testServiceBoundToOneAccountRefusesAnotherSession() async throws {
         let stub = SupabaseStub()
         let cloud = SupabasePersistenceService(
