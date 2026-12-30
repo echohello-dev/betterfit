@@ -258,7 +258,6 @@ public class BetterFit {
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
-            try? localPersistence.saveWorkoutSynchronously(workout)
             try? localPersistence.saveUserProfileSynchronously(socialManager.getUserProfile())
             localPersistence.saveStreakDataSynchronously(
                 currentStreak: socialManager.getCurrentStreak(),

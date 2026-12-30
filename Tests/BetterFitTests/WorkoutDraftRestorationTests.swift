@@ -123,6 +123,8 @@ extension WorkoutDraftRestorationTests {
         let retry = BetterFit(persistenceService: try await service(stub))
         await retry.initialLoad?.value
         XCTAssertEqual(retry.getWorkoutHistory().first?.completedSetCount, 1)
+        XCTAssertEqual(logged.completionAction(in: retry.getWorkoutHistory()), .saveOnly)
+        XCTAssertEqual(retry.bodyMapManager.getRecoveryStatus(for: .chest), .fatigued)
         XCTAssertEqual(retry.socialManager.getUserProfile().totalWorkouts, 0)
         stub.useLegacySchema(false)
         try await finish(retry)
