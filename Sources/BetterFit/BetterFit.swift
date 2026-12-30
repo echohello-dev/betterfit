@@ -118,13 +118,16 @@ public class BetterFit {
             if let profile = try await persistenceService.getUserProfile() {
                 socialManager.updateUserProfile(profile)
             }
+        } catch {
+            print("Failed to load persisted profile: \(error)")
+        }
 
-            // Load streak data
+        do {
             let streakData = try await persistenceService.getStreakData()
             restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
             didUpdateStreak = true
         } catch {
-            print("Failed to load persisted profile or streak: \(error)")
+            print("Failed to load persisted streak: \(error)")
             if didLoadWorkouts {
                 restoreStreak((0, 0, nil), fallbackWorkouts: persistedWorkouts)
             }
