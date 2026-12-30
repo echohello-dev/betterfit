@@ -12,6 +12,8 @@ struct WorkoutPlanDay: Identifiable, Equatable {
     var workoutType: WorkoutType?
     var exercises: [PlannedExercise]
     var isRest: Bool
+
+    var isScheduledRest: Bool { isRest || (exercises.isEmpty && workoutType == nil) }
     var isCompleted: Bool
 
     init(
@@ -312,7 +314,7 @@ final class WorkoutPlanManager {
     /// Mark a day as completed
     func markDayCompleted(_ date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
-        if var planDay = planDays[startOfDay] {
+        if var planDay = planDays[startOfDay], !planDay.isScheduledRest {
             planDay.isCompleted = true
             planDays[startOfDay] = planDay
         }

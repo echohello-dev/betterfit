@@ -71,7 +71,15 @@ public struct WeeklyTargetsSummary: Equatable, Sendable {
     }
 
     /// Whether a planned day should display as completed.
-    public func isPlanDayCompleted(date: Date, markedCompleted: Bool) -> Bool {
-        markedCompleted || isDayCompleted(date)
+    ///
+    /// Scheduled rest days are never shown as completed even if an unscheduled workout
+    /// was logged on that date (the workout still counts toward weekly totals).
+    public func isPlanDayCompleted(
+        date: Date,
+        markedCompleted: Bool,
+        isRest: Bool = false
+    ) -> Bool {
+        guard !isRest else { return false }
+        return markedCompleted || isDayCompleted(date)
     }
 }

@@ -215,6 +215,57 @@ struct UnloggedFinishTests {
         #expect(recommended?.exercises.map(\.exercise) == [pushup])
     }
 
+    @Test func emptyQuickWorkoutKeepsRecordButEarnsNoCreditThroughRelaunch() throws {
+        let suiteName = "betterfit.tests.quick.empty.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let betterFit = BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        let now = Date()
+
+        let emptyQuick = Workout(
+            name: "Quick workout",
+            exercises: [],
+            date: now,
+            duration: 95,
+            isCompleted: true,
+            tracksSets: true
+        )
+        #expect(emptyQuick.isSetBasedSession)
+        #expect(!emptyQuick.earnsTrainingCredit)
+
+        betterFit.completeWorkout(emptyQuick, saveToHealthKit: false)
+
+        let relaunched = BetterFit(
+            persistenceService: LocalPersistenceService(userDefaults: defaults))
+        for instance in [betterFit, relaunched] {
+            let history = instance.getWorkoutHistory()
+            #expect(history.map(\.name) == ["Quick workout"])
+            #expect(history.first?.tracksSets == true)
+            #expect(history.first?.earnsTrainingCredit == false)
+            #expect(instance.socialManager.getCurrentStreak() == 0)
+            #expect(instance.socialManager.getUserProfile().totalWorkouts == 0)
+            #expect(instance.socialManager.getLastWorkoutDate() == nil)
+        }
+
+        let summary = WorkoutHistorySummary(workouts: relaunched.getWorkoutHistory(), now: now)
+        #expect(summary.streak == 0)
+        #expect(summary.weekCount == 0)
+        #expect(summary.recent.map(\.name) == ["Quick workout"])
+    }
+
+    @Test func quickWorkoutWithLoggedSetEarnsCredit() {
+        let loggedQuick = Workout(
+            name: "Quick workout",
+            exercises: [exercise("Bench Press", .chest, logged: true)],
+            duration: 600,
+            isCompleted: true,
+            tracksSets: true
+        )
+        #expect(loggedQuick.isSetBasedSession)
+        #expect(loggedQuick.earnsTrainingCredit)
+        #expect(loggedQuick.creditedExercises.map(\.exercise.name) == ["Bench Press"])
+    }
+
     @Test func legacyCompletedNonSetRecordEarnsCreditWhileBlankStubDoesNot() {
         let legacyRun = Workout(name: "Legacy Cardio", exercises: [], duration: nil, isCompleted: true)
         let blankStub = Workout(name: "Blank Draft", exercises: [], duration: nil, isCompleted: false)

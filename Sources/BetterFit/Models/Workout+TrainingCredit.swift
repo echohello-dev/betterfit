@@ -20,9 +20,10 @@ public extension WorkoutExercise {
 // MARK: - Workout Training Credit
 
 public extension Workout {
-    /// Whether this session uses set-based tracking (at least one planned set).
+    /// Whether this session uses set-based tracking (explicitly started as a set-tracked
+    /// session such as an empty Quick workout, or has at least one planned set).
     var isSetBasedSession: Bool {
-        plannedSetCount > 0
+        (tracksSets ?? false) || plannedSetCount > 0
     }
 
     /// Whether this workout earns training credit (recovery, streak, total workouts,
