@@ -165,7 +165,8 @@ extension WorkoutHomeView {
         // Keep focus lifts first, cap around 5 movements
         guard !exercises.isEmpty else { return }
         exercises = Array(exercises.prefix(5))
-        persistExercises(targetDurationMinutes: 30)
+        let trimmedMinutes = min(planManager?.configuredDurationMinutes ?? 30, 30)
+        persistExercises(targetDurationMinutes: trimmedMinutes)
     }
 
     func seedLightDemoIfNeeded() {

@@ -153,6 +153,70 @@ struct TrainingPlanRestoreTests {
         #expect(TrainingSetupPreferences.load(from: defaults)?.planID == existingPlanID)
         #expect(failingStorage.savePlanCallCount == 0)
     }
+
+    @Test("Signing into an account does not save a guest plan into the account")
+    @MainActor
+    func signedInAccountDoesNotImportGuestPlan() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let guestSetup = TrainingSetupPreferences(goal: .strength)
+        guestSetup.save(to: defaults, scope: .guest)
+        _ = await launch(defaults)
+
+        let accountSuite = "TrainingPlanRestoreTests.account.\(UUID().uuidString)"
+        let accountDefaults = try #require(UserDefaults(suiteName: accountSuite))
+        defer { accountDefaults.removePersistentDomain(forName: accountSuite) }
+        let accountStorage = LocalPersistenceService(userDefaults: accountDefaults)
+
+        let accountID = UUID()
+        let signedIn = BetterFit(persistenceService: accountStorage)
+        await signedIn.restoreTrainingPlan(from: defaults, scope: .account(accountID))
+
+        #expect(signedIn.planManager.getActivePlan() == nil)
+        #expect(try await accountStorage.getPlans().isEmpty)
+        #expect(TrainingSetupPreferences.load(from: defaults, scope: .account(accountID)) == nil)
+    }
+
+    @Test("Signed-in account restores its own saved plan without reading guest setup")
+    @MainActor
+    func signedInAccountRestoresOwnPlanAcrossAccountSwitch() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        TrainingSetupPreferences(goal: .strength).save(to: defaults, scope: .guest)
+
+        let accountASuite = "TrainingPlanRestoreTests.a.\(UUID().uuidString)"
+        let accountADefaults = try #require(UserDefaults(suiteName: accountASuite))
+        defer { accountADefaults.removePersistentDomain(forName: accountASuite) }
+        let accountAStorage = LocalPersistenceService(userDefaults: accountADefaults)
+        let existingAPlan = TrainingSetupPreferences(goal: .endurance).makeTrainingPlan()
+        try await accountAStorage.savePlan(existingAPlan)
+
+        let accountAID = UUID()
+        let accountA = BetterFit(persistenceService: accountAStorage)
+        await accountA.restoreTrainingPlan(from: defaults, scope: .account(accountAID))
+
+        #expect(accountA.planManager.getActivePlan()?.id == existingAPlan.id)
+        #expect(try await accountAStorage.getPlans().map(\.id) == [existingAPlan.id])
+
+        // Switching to a second account with its own setup stays isolated from both guest and account A.
+        let accountBSuite = "TrainingPlanRestoreTests.b.\(UUID().uuidString)"
+        let accountBDefaults = try #require(UserDefaults(suiteName: accountBSuite))
+        defer { accountBDefaults.removePersistentDomain(forName: accountBSuite) }
+        let accountBStorage = LocalPersistenceService(userDefaults: accountBDefaults)
+        let accountBID = UUID()
+        TrainingSetupPreferences(goal: .hypertrophy).save(to: defaults, scope: .account(accountBID))
+
+        let accountB = BetterFit(persistenceService: accountBStorage)
+        await accountB.restoreTrainingPlan(from: defaults, scope: .account(accountBID))
+
+        let planB = try #require(accountB.planManager.getActivePlan())
+        #expect(planB.goal == .hypertrophy)
+        #expect(planB.id != existingAPlan.id)
+        #expect(try await accountBStorage.getPlans().map(\.id) == [planB.id])
+        #expect(try await accountAStorage.getPlans().map(\.id) == [existingAPlan.id])
+    }
 }
 
 private final class FailingPlanPersistenceService: PersistenceProtocol {
