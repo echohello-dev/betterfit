@@ -316,3 +316,44 @@ struct UnloggedFinishTests {
         #expect(summary.recent.map(\.name) == ["Untouched", "Morning Run", "Partial Push"])
     }
 }
+
+extension UnloggedFinishTests {
+    @Test(arguments: [false, true])
+    func staleSnapshotCannotReopenCredit(relaunchBeforeRetry: Bool) throws {
+        let suite = "betterfit.tests.stale.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func launch() -> BetterFit {
+            BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        }
+
+        var app = launch()
+        let stale = Workout(
+            name: "Bench", exercises: [exercise("Bench press", .chest, logged: false)],
+            duration: 90, isCompleted: true
+        )
+        var logged = stale
+        logged.exercises[0].sets[0].isCompleted = true
+        app.completeWorkout(stale, saveToHealthKit: false)
+        #expect(logged.completionAction(in: app.getWorkoutHistory()).writesHealthKit)
+        app.completeWorkout(logged, saveToHealthKit: false)
+        #expect(app.socialManager.getUserProfile().totalWorkouts == 1)
+        #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)
+
+        app.completeWorkout(stale, saveToHealthKit: false)
+        if relaunchBeforeRetry { app = launch() }
+        let history = app.getWorkoutHistory()
+        #expect(history.map(\.id) == [logged.id])
+        #expect(history.first?.completedSetCount == 1)
+        #expect(!stale.completionAction(in: history).writesHealthKit)
+        #expect(!logged.completionAction(in: history).writesHealthKit)
+        let recovery = app.bodyMapManager.getRecoveryMap()
+        app.completeWorkout(logged, saveToHealthKit: false)
+        #expect(app.bodyMapManager.getRecoveryMap().regions == recovery.regions)
+        for instance in [app, launch()] {
+            #expect(instance.socialManager.getUserProfile().totalWorkouts == 1)
+            #expect(instance.getWorkoutHistory().map(\.completedSetCount) == [1])
+            #expect(WeeklyTargetsSummary(workouts: instance.getWorkoutHistory()).workoutsDone == 1)
+        }
+    }
+}

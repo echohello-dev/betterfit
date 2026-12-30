@@ -234,24 +234,16 @@ public class BetterFit {
         _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
     ) -> Bool {
         let cloud = persistenceService as? SupabasePersistenceService
+        let history: [Workout]
+        let action: Workout.CompletionAction
         do {
-            try cloud?.stage(workout, workoutDraftScope: workoutDraftScope)
-            try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+            (history, action) = try recordCompletion(workout, scope: workoutDraftScope)
         } catch {
             return false
         }
         autoTrackingService.stopTracking()
-
-        // Record in history (replace if same ID already exists so retries don't duplicate)
-        let (history, alreadyCredited) = withWorkoutHistory { currentWorkouts in
-            let credited = currentWorkouts.contains { $0.id == workout.id && $0.earnsTrainingCredit }
-            currentWorkouts.removeAll { $0.id == workout.id }
-            currentWorkouts.append(workout)
-            return (currentWorkouts, credited)
-        }
-
-        // A replacement may contain the first logged set for this ID.
-        let earnsCredit = !alreadyCredited && workout.earnsTrainingCredit
+        guard action != .ignoreStale else { return true }
+        let earnsCredit = action == .firstCredit
         if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
@@ -262,7 +254,7 @@ public class BetterFit {
                 }
             }
         }
-        let writesHealthKit = saveToHealthKit && earnsCredit
+        let writesHealthKit = saveToHealthKit && action.writesHealthKit
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
@@ -445,12 +437,26 @@ public class BetterFit {
 
     // MARK: - Private Helpers
 
+    private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
+        // A stale draft must never erase the logged sets that establish prior credit.
+        return try withWorkoutHistory { currentWorkouts in
+            let action = workout.completionAction(in: currentWorkouts)
+            if action != .ignoreStale {
+                try (persistenceService as? SupabasePersistenceService)?.stage(workout, workoutDraftScope: scope)
+                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+                currentWorkouts.removeAll { $0.id == workout.id }
+                currentWorkouts.append(workout)
+            }
+            return (currentWorkouts, action)
+        }
+    }
+
     private func withWorkoutHistory<Result>(
-        _ operation: (inout [Workout]) -> Result
-    ) -> Result {
+        _ operation: (inout [Workout]) throws -> Result
+    ) rethrows -> Result {
         workoutHistoryLock.lock()
         defer { workoutHistoryLock.unlock() }
-        return operation(&workoutHistory)
+        return try operation(&workoutHistory)
     }
 
     // MARK: - Health Integration
