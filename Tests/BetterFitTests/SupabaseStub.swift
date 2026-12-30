@@ -10,6 +10,11 @@ final class SupabaseStub: @unchecked Sendable {
     private let lock = NSLock()
     private var tables: [String: [[String: Any]]] = [:]
     private var legacySchema = false
+    private var dropProfileReply = false
+    private var recoveryWrites = 0
+    var finishedWrites: Int { lock.withLock { recoveryWrites } }
+    func loseProfileReply(_ enabled: Bool) { lock.withLock { dropProfileReply = enabled } }
+
     private var failingTables: Set<String> = []
     private var disconnectedTables: Set<String> = []
     let host = "\(UUID().uuidString.lowercased()).invalid"
@@ -68,6 +73,8 @@ final class SupabaseStub: @unchecked Sendable {
                     stored.append(row)
                     tables[table] = stored
                 }
+                if table == "body_map_recovery" { recoveryWrites += 1 }
+                if table == "user_profiles", dropProfileReply { return (503, Data()) }
                 return (201, Data("[]".utf8))
             case "DELETE":
                 tables[table]?.removeAll(where: matches)

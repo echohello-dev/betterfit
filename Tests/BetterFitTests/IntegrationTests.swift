@@ -361,6 +361,8 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
         XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
         verify(app, ids: [first.id])
+        _ = app.completeWorkout(empty, saveToHealthKit: false)
+        verify(app, ids: [first.id])
         let restored = BetterFit(persistenceService: persistence)
         verify(restored, ids: [first.id])
         XCTAssertTrue(restored.completeWorkout(first, saveToHealthKit: false))

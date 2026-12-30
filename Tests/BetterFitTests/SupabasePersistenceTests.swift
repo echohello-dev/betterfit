@@ -471,3 +471,62 @@ extension SupabasePersistenceTests {
         XCTAssertEqual(app.bodyMapManager.getRecoveryMap().regions[.chest], .fatigued)
     }
 }
+
+// MARK: - Cross-device progress
+
+extension SupabasePersistenceTests {
+    func testDistinctDeviceFinishesSurviveRejectedProfileWrite() async throws {
+        try await verifyProfileRecovery(lostReply: false)
+    }
+
+    func testLostProfileReplyDoesNotRepeatCredit() async throws {
+        try await verifyProfileRecovery(lostReply: true)
+    }
+
+    private func verifyProfileRecovery(lostReply: Bool) async throws {
+        let stub = SupabaseStub()
+        let first = try await service(stub, alice)
+        try await first.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 40))
+        let second = SupabasePersistenceService(
+            supabaseClient: try await stub.client(userID: alice), storageRoot: root.appendingPathComponent("other"))
+        let deviceA = BetterFit(persistenceService: first)
+        let deviceB = BetterFit(persistenceService: second)
+        await deviceA.initialLoad?.value
+        await deviceB.initialLoad?.value
+        for app in [deviceA, deviceB] {
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 40)
+        }
+
+        func finish(_ app: BetterFit) async throws {
+            let before = stub.finishedWrites
+            let workout = Workout(name: "Synthetic", duration: 90, isCompleted: true, tracksSets: false)
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if stub.finishedWrites > before { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTFail("Completion did not reach recovery persistence")
+        }
+
+        if lostReply { stub.loseProfileReply(true) } else { stub.fail("user_profiles") }
+        try await finish(deviceA)
+        stub.recover()
+        stub.loseProfileReply(false)
+        let stored = try await first.getUserProfile()
+        XCTAssertEqual(stored?.totalWorkouts, lostReply ? 41 : 40)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(first.progressFile).path))
+        if !lostReply { try await finish(deviceB) }
+        let expected = lostReply ? 1 : 2
+        for _ in 0..<2 {
+            let app = BetterFit(persistenceService: try await service(stub, alice))
+            await app.initialLoad?.value
+            let history = app.getWorkoutHistory()
+            XCTAssertEqual(Set(history.map(\.id)).count, expected)
+            XCTAssertEqual(WeeklyTargetsSummary(workouts: history, now: Date()).workoutsDone, expected)
+            let remote = try await first.getUserProfile()
+            XCTAssertEqual(remote?.totalWorkouts, 40 + expected)
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 40 + expected)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(first.progressFile).path))
+        }
+    }
+}
