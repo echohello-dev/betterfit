@@ -55,6 +55,51 @@ final class SupabasePersistenceTests: XCTestCase {
         XCTAssertEqual(returned.socialManager.getLongestStreak(), 3)
     }
 
+    @MainActor
+    func testGuestAccountCycleKeepsPlansRecoveryAndStreaksSeparate() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stub = SupabaseStub()
+        let guest = LocalPersistenceService(userDefaults: defaults)
+        let first = try await service(stub, alice)
+        let second = try await service(stub, bob)
+        struct Fixture {
+            let store: PersistenceProtocol
+            let scope: TrainingSetupScope
+            let status: RecoveryStatus
+            let best: Int
+        }
+        let fixtures = [
+            Fixture(store: guest, scope: .guest, status: .fatigued, best: 3),
+            Fixture(store: first, scope: .account(alice), status: .slightlyFatigued, best: 7),
+            Fixture(store: second, scope: .account(bob), status: .sore, best: 11)
+        ]
+        var planIDs = [UUID]()
+        for fixture in fixtures {
+            TrainingSetupPreferences(goal: .strength).save(to: defaults, scope: fixture.scope)
+            var recovery = BodyMapRecovery()
+            recovery.regions[.chest] = fixture.status
+            try await fixture.store.saveBodyMapRecovery(recovery)
+            try await fixture.store.saveStreakData(currentStreak: 1, longestStreak: fixture.best, lastWorkoutDate: Date())
+            let app = BetterFit(persistenceService: fixture.store)
+            await app.restoreTrainingPlan(from: defaults, scope: fixture.scope)
+            planIDs.append(try XCTUnwrap(app.planManager.getActivePlan()?.id))
+            XCTAssertEqual(app.bodyMapManager.getRecoveryStatus(for: .chest), fixture.status)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), fixture.best)
+        }
+        XCTAssertEqual(Set(planIDs).count, 3)
+        let returned = BetterFit(persistenceService: guest)
+        await returned.restoreTrainingPlan(from: defaults, scope: .guest)
+        XCTAssertEqual(returned.planManager.getActivePlan()?.id, planIDs[0])
+        XCTAssertEqual(returned.bodyMapManager.getRecoveryStatus(for: .chest), .fatigued)
+        XCTAssertEqual(returned.socialManager.getLongestStreak(), 3)
+        for (index, fixture) in fixtures.enumerated() {
+            let plans = try await fixture.store.getPlans()
+            XCTAssertEqual(plans.map(\.id), [planIDs[index]])
+        }
+    }
+
     func testEmptyQuickWorkoutRetainsNoCreditAfterSync() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub, alice)
