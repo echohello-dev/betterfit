@@ -41,6 +41,23 @@ public class SocialManager {
         return streak.lastWorkoutDate
     }
 
+    /// Restore persisted streak counters without incrementing workout totals.
+    public func restoreStreak(
+        currentStreak: Int,
+        longestStreak: Int,
+        lastWorkoutDate: Date?
+    ) {
+        let sanitizedCurrent = max(0, currentStreak)
+        let sanitizedLongest = max(sanitizedCurrent, longestStreak)
+        streak = Streak(
+            currentStreak: sanitizedCurrent,
+            longestStreak: sanitizedLongest,
+            lastWorkoutDate: lastWorkoutDate
+        )
+        userProfile.currentStreak = sanitizedCurrent
+        userProfile.longestStreak = max(userProfile.longestStreak, sanitizedLongest)
+    }
+
     // MARK: - Challenge Management
 
     /// Get all challenges
