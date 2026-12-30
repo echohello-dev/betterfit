@@ -87,12 +87,18 @@ struct TrainingSetup: Codable, Equatable {
 
     // MARK: - Persistence
 
-    static func load(from defaults: UserDefaults = .standard) -> TrainingSetup? {
-        TrainingSetupPreferences.load(from: defaults).map(TrainingSetup.init(preferences:))
+    static func load(
+        from defaults: UserDefaults = .standard,
+        scope: TrainingSetupScope = .guest
+    ) -> TrainingSetup? {
+        TrainingSetupPreferences.load(from: defaults, scope: scope).map(TrainingSetup.init(preferences:))
     }
 
-    func save(to defaults: UserDefaults = .standard) {
-        preferences.save(to: defaults)
+    func save(
+        to defaults: UserDefaults = .standard,
+        scope: TrainingSetupScope = .guest
+    ) {
+        preferences.save(to: defaults, scope: scope)
     }
 
     // MARK: - Plan Generation

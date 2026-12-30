@@ -1,5 +1,22 @@
 import Foundation
 
+// MARK: - Training Setup Scope
+
+/// Storage scope isolating guest onboarding preferences from signed-in accounts.
+public enum TrainingSetupScope: Equatable, Hashable, Sendable {
+    case guest
+    case account(UUID)
+
+    public var storageKey: String {
+        switch self {
+        case .guest:
+            return TrainingSetupPreferences.storageKey
+        case .account(let id):
+            return "\(TrainingSetupPreferences.storageKey).account.\(id.uuidString)"
+        }
+    }
+}
+
 // MARK: - Training Setup Preferences
 
 /// Persisted onboarding training preferences and deterministic plan generator.
@@ -93,21 +110,27 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
 
     // MARK: - Persistence
 
-    public static func load(from defaults: UserDefaults = .standard) -> TrainingSetupPreferences? {
-        guard let data = defaults.data(forKey: storageKey),
+    public static func load(
+        from defaults: UserDefaults = .standard,
+        scope: TrainingSetupScope = .guest
+    ) -> TrainingSetupPreferences? {
+        guard let data = defaults.data(forKey: scope.storageKey),
               var setup = try? JSONDecoder().decode(Self.self, from: data) else {
             return nil
         }
         if setup.startDate == nil {
             setup.startDate = .now
-            setup.save(to: defaults)
+            setup.save(to: defaults, scope: scope)
         }
         return setup
     }
 
-    public func save(to defaults: UserDefaults = .standard) {
+    public func save(
+        to defaults: UserDefaults = .standard,
+        scope: TrainingSetupScope = .guest
+    ) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(data, forKey: Self.storageKey)
+        defaults.set(data, forKey: scope.storageKey)
     }
 
     // MARK: - Validation & Schedule
