@@ -89,6 +89,7 @@ struct BetterFitApp: App {
             }
             .tint(theme.accent)
             .preferredColorScheme(appearance.resolvedColorScheme)
+            .defaultAppStorage(setupDefaults)
             .sheet(isPresented: $showSignIn) {
                 SignInView(
                     theme: theme,
