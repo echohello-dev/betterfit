@@ -216,11 +216,13 @@ public class BetterFit {
             return currentWorkouts
         }
 
-        // Update recovery map
-        bodyMapManager.recordWorkout(workout)
-
-        // Update streak
-        socialManager.recordWorkout(date: workout.date)
+        // Finishing with nothing logged keeps the record but earns no training credit
+        let hasLoggedSets = workout.completedSetCount > 0
+        if hasLoggedSets {
+            bodyMapManager.recordWorkout(workout)
+            socialManager.recordWorkout(date: workout.date)
+        }
+        let writesHealthKit = saveToHealthKit && hasLoggedSets
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
@@ -232,7 +234,7 @@ public class BetterFit {
                 lastWorkoutDate: socialManager.getLastWorkoutDate()
             )
             try? localPersistence.saveBodyMapRecoverySynchronously(bodyMapManager.getRecoveryMap())
-            if saveToHealthKit {
+            if writesHealthKit {
                 Task {
                     _ = await healthKitService.saveWorkout(workout)
                 }
@@ -240,7 +242,7 @@ public class BetterFit {
         } else {
             Task {
                 try? await persistenceService.saveWorkout(workout)
-                if saveToHealthKit {
+                if writesHealthKit {
                     _ = await healthKitService.saveWorkout(workout)
                 }
             }
@@ -256,7 +258,7 @@ public class BetterFit {
         }
 
         // Analyze and adapt plan if needed
-        if let activePlan = planManager.getActivePlan() {
+        if hasLoggedSets, let activePlan = planManager.getActivePlan() {
             let adaptations = aiAdaptationService.analyzePerformance(
                 workouts: history,
                 currentPlan: activePlan
