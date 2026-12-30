@@ -169,12 +169,15 @@ public class BetterFit {
                 longestStreak: streakData.longestStreak,
                 lastWorkoutDate: streakData.lastWorkoutDate
             )
-        } else if !fallbackWorkouts.isEmpty || socialManager.getUserProfile().longestStreak > 0 {
-            let summary = WorkoutHistorySummary(workouts: fallbackWorkouts, now: Date())
+        } else {
+            let creditedWorkouts = fallbackWorkouts.filter(\.earnsTrainingCredit)
+            let profileBest = socialManager.getUserProfile().longestStreak
+            guard !creditedWorkouts.isEmpty || profileBest > 0 else { return }
+            let summary = WorkoutHistorySummary(workouts: creditedWorkouts, now: Date())
             socialManager.restoreStreak(
                 currentStreak: summary.streak,
-                longestStreak: max(summary.streak, socialManager.getUserProfile().longestStreak),
-                lastWorkoutDate: fallbackWorkouts.map(\.date).max()
+                longestStreak: max(summary.streak, profileBest),
+                lastWorkoutDate: creditedWorkouts.map(\.date).max()
             )
         }
     }
