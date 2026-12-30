@@ -81,7 +81,12 @@ final class ReleaseJourneyUITests: XCTestCase {
     }
 
     private func startFromPreview() {
-        tap(app.descendants(matching: .any)["home-suggested-row-0"].firstMatch)
+        let suggestion = app.staticTexts["home-suggested-row-0"]
+        for _ in 0..<6 {
+            if suggestion.exists && suggestion.isHittable { break }
+            app.swipeUp()
+        }
+        tap(suggestion)
         let start = app.buttons["preview-start-workout"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
