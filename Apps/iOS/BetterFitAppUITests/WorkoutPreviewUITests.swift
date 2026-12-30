@@ -96,11 +96,18 @@ final class WorkoutPreviewUITests: XCTestCase {
     private func assertModelPreviewBeside(_ title: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let titleFrame = title.frame
         let thumbnails = app.images.matching(identifier: "exercise-model-preview").allElementsBoundByIndex
+        let isBesideTitle = thumbnails.contains { thumbnail in
+            thumbnail.frame.maxX <= titleFrame.minX
+                && (thumbnail.frame.minY...thumbnail.frame.maxY).contains(titleFrame.midY)
+        }
+        if !isBesideTitle {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "Model preview beside \(title.label)"
+            attachment.lifetime = .deleteOnSuccess
+            add(attachment)
+        }
         XCTAssertTrue(
-            thumbnails.contains { thumbnail in
-                thumbnail.frame.maxX <= titleFrame.minX
-                    && (thumbnail.frame.minY...thumbnail.frame.maxY).contains(titleFrame.midY)
-            },
+            isBesideTitle,
             "The exercise model preview should sit beside \(title.label)",
             file: file,
             line: line

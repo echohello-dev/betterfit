@@ -78,7 +78,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Legs A"].exists, "Demo 'Legs A' must not appear in normal mode")
         XCTAssertFalse(app.staticTexts["Push B"].exists, "Demo 'Push B' must not appear in normal mode")
 
-        let firstSuggested = app.otherElements["home-suggested-row-0"]
+        let firstSuggested = app.staticTexts["home-suggested-row-0"]
         scrollUntilHittable(firstSuggested, in: app)
         XCTAssertTrue(firstSuggested.exists, "Equipment-compatible suggested session should appear")
         attachScreenshot("fresh-home-suggested", of: app)
@@ -187,7 +187,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         let frequentTab = app.buttons["Frequent"]
         scrollUntilHittable(frequentTab, in: app)
         frequentTab.tap()
-        let firstFrequent = app.otherElements["home-frequent-row-0"]
+        let firstFrequent = app.staticTexts["home-frequent-row-0"]
         scrollUntilHittable(firstFrequent, in: app)
         XCTAssertTrue(firstFrequent.waitForExistence(timeout: 5), "Completed workout should appear in Frequent")
         XCTAssertTrue(
