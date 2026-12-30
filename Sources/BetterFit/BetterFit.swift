@@ -75,7 +75,9 @@ public class BetterFit {
             let staged = cloud?.pendingCompletions() ?? []
             // A process exit can interrupt completion between staging and journalling.
             for entry in staged where entry.firstCredit == true && entry.workout.earnsTrainingCredit {
-                progress.record(entry.workout)
+                if progress.record(entry.workout) {
+                    try? cloud?.markCreditJournalled(entry.workout.id)
+                }
             }
             let pending = staged.map(\.workout)
             mergePersistedWorkouts(pending)
@@ -260,8 +262,8 @@ public class BetterFit {
             remoteReadLock.withLock {
                 if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
-                } else {
-                    progress.record(workout)
+                } else if progress.record(workout) {
+                    try? cloud?.markCreditJournalled(workout.id)
                 }
             }
         }

@@ -67,10 +67,13 @@ struct WorkoutProgressJournal {
     var streakIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsStreak }.keys) }
     var streakDates: [Date] { confirmed.values.filter(\.needsStreak).map(\.date).sorted() }
 
-    mutating func record(_ workout: Workout) {
-        guard entries[workout.id] == nil else { return }
-        entries[workout.id] = Entry(date: workout.date)
-        persist()
+    /// Only a durable entry can take over credit intent from a staged workout.
+    @discardableResult
+    mutating func record(_ workout: Workout) -> Bool {
+        if entries[workout.id] == nil {
+            entries[workout.id] = Entry(date: workout.date)
+        }
+        return persist()
     }
 
     // Replaying an acknowledged ID refreshes mirrored streaks without incrementing the total.
@@ -95,8 +98,9 @@ struct WorkoutProgressJournal {
         persist()
     }
 
-    private func persist() {
-        guard let file else { return }
+    @discardableResult
+    private func persist() -> Bool {
+        guard let file else { return false }
         do {
             if entries.isEmpty {
                 if FileManager.default.fileExists(atPath: file.path) {
@@ -107,8 +111,10 @@ struct WorkoutProgressJournal {
                                                         withIntermediateDirectories: true)
                 try JSONEncoder().encode(entries).write(to: file, options: .atomic)
             }
+            return true
         } catch {
             print("Could not persist pending workout progress: \(error)")
+            return false
         }
     }
 }

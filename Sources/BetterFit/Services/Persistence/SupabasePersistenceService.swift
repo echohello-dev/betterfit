@@ -110,22 +110,6 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         try await upload(workout)
     }
 
-    func upload(_ workout: Workout) async throws {
-        let userId = try getCurrentUserId()
-        let record = WorkoutRecord(workout, userId: userId)
-        try await client
-            .from(Tables.workouts)
-            .upsert(record)
-            .execute()
-        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
-            try Self.fileLock.withLock {
-                guard FileManager.default.fileExists(atPath: file.path) else { return }
-                let stored = try readPending(file).workout
-                if stored == workout { try FileManager.default.removeItem(at: file) }
-            }
-        }
-    }
-
     private struct HistoryRow: Decodable {
         let workout: Workout?
 
@@ -511,7 +495,7 @@ extension SupabasePersistenceService {
     struct PendingWorkout: Codable {
         let workout: Workout
         // Absent on older envelopes. History alone cannot prove a first credit.
-        let firstCredit: Bool?
+        var firstCredit: Bool?
     }
 
     private func readPending(_ file: URL) throws -> PendingWorkout {
@@ -534,8 +518,46 @@ extension SupabasePersistenceService {
         try Self.fileLock.withLock {
             try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
             let file = pendingDirectory.appendingPathComponent(workout.id.uuidString)
-            let stored = PendingWorkout(workout: workout, firstCredit: firstCredit && workout.earnsTrainingCredit)
+            // A save-only edit can arrive before the first completion reaches the journal.
+            let outstanding = try FileManager.default.fileExists(atPath: file.path) && readPending(file).firstCredit == true
+            let intent = outstanding || (firstCredit && workout.earnsTrainingCredit)
+            let stored = PendingWorkout(workout: workout, firstCredit: intent)
             try JSONEncoder().encode(stored).write(to: file, options: .atomic)
+        }
+    }
+
+    func markCreditJournalled(_ id: UUID) throws {
+        guard let file = pendingDirectory?.appendingPathComponent(id.uuidString) else { return }
+        try Self.fileLock.withLock {
+            var stored = try readPending(file)
+            guard stored.firstCredit == true else { return }
+            stored.firstCredit = false
+            try JSONEncoder().encode(stored).write(to: file, options: .atomic)
+        }
+    }
+
+    func upload(_ workout: Workout) async throws {
+        let userId = try getCurrentUserId()
+        // Leave the staged file intact if either local handoff write failed.
+        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
+            try Self.fileLock.withLock {
+                guard FileManager.default.fileExists(atPath: file.path) else { return }
+                if try readPending(file).firstCredit == true { throw CocoaError(.fileWriteUnknown) }
+            }
+        }
+        let record = WorkoutRecord(workout, userId: userId)
+        try await client
+            .from(Tables.workouts)
+            .upsert(record)
+            .execute()
+        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
+            try Self.fileLock.withLock {
+                guard FileManager.default.fileExists(atPath: file.path) else { return }
+                let stored = try readPending(file)
+                if stored.workout == workout && stored.firstCredit != true {
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
         }
     }
 
