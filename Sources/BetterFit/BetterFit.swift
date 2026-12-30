@@ -194,11 +194,14 @@ public class BetterFit {
     /// - Parameters:
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
+    ///   - workoutDraftScope: Optional checkpoint scope requiring protection until its draft is cleared.
     @discardableResult
-    public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) -> Bool {
+    public func completeWorkout(
+        _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
+    ) -> Bool {
         let cloud = persistenceService as? SupabasePersistenceService
         do {
-            try cloud?.stage(workout)
+            try cloud?.stage(workout, workoutDraftScope: workoutDraftScope)
             try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
         } catch {
             return false

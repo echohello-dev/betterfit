@@ -268,6 +268,7 @@ struct RootTabView: View {
     private func cancelWorkout() {
         do {
             try draftStore?.clear()
+            try acknowledgeClearedDraft(scope: draftScope)
         } catch {
             sessionStorageError = "Your workout could not be discarded. Please try again."
             return

@@ -107,8 +107,14 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
             try Self.fileLock.withLock {
                 guard FileManager.default.fileExists(atPath: file.path) else { return }
-                let stored = try JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
-                if stored == workout { try FileManager.default.removeItem(at: file) }
+                let stored = try readPending(file)
+                guard stored.workout == workout else { return }
+                if workout.isCompleted, let scope = stored.draftScope, let marker = markerURL(scope) {
+                    // Pending data protects the handoff until this tiny marker is
+                    // durable. No uploaded workout payload is retained.
+                    try JSONEncoder().encode(workout.id).write(to: marker, options: .atomic)
+                }
+                try FileManager.default.removeItem(at: file)
             }
         }
     }
@@ -490,25 +496,79 @@ extension SupabasePersistenceService {
 // MARK: - Pending uploads
 
 extension SupabasePersistenceService {
+    /// Validate durable local evidence before allowing an offline draft resume.
+    public func locallyCompletedWorkoutIDs(for userID: UUID, draftScope: String) throws -> Set<UUID> {
+        guard try getCurrentUserId() == userID else { throw PersistenceError.notAuthenticated }
+        return try Self.fileLock.withLock {
+            var ids = Set(try pendingFiles().map { try readPending($0).workout }.filter(\.isCompleted).map(\.id))
+            if let marker = markerURL(draftScope), FileManager.default.fileExists(atPath: marker.path) {
+                ids.insert(try JSONDecoder().decode(UUID.self, from: Data(contentsOf: marker)))
+            }
+            return ids
+        }
+    }
+
+    /// Call only after this scope's checkpoint has been removed (or is absent).
+    public func acknowledgeWorkoutDraftCleared(for userID: UUID, draftScope: String) throws {
+        guard try getCurrentUserId() == userID else { throw PersistenceError.notAuthenticated }
+        try Self.fileLock.withLock {
+            for file in try pendingFiles() {
+                var stored = try readPending(file)
+                guard stored.draftScope == draftScope else { continue }
+                stored.draftScope = nil
+                try JSONEncoder().encode(stored).write(to: file, options: .atomic)
+            }
+            if let marker = markerURL(draftScope), FileManager.default.fileExists(atPath: marker.path) {
+                try FileManager.default.removeItem(at: marker)
+            }
+        }
+    }
+
+    private struct PendingWorkout: Codable {
+        let workout: Workout
+        var draftScope: String?
+    }
+
+    private func markerURL(_ scope: String) -> URL? {
+        let key = Data(scope.utf8).base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")
+        return pendingDirectory?.appendingPathComponent(".completed-draft-\(key)")
+    }
+
+    private func pendingFiles() throws -> [URL] {
+        guard let pendingDirectory, FileManager.default.fileExists(atPath: pendingDirectory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: pendingDirectory, includingPropertiesForKeys: nil)
+            .filter { !$0.lastPathComponent.hasPrefix(".completed-draft-") }
+    }
+
+    private func readPending(_ file: URL) throws -> PendingWorkout {
+        let data = try Data(contentsOf: file)
+        let stored: PendingWorkout
+        if let envelope = try? JSONDecoder().decode(PendingWorkout.self, from: data) {
+            stored = envelope
+        } else {
+            stored = PendingWorkout(workout: try JSONDecoder().decode(Workout.self, from: data), draftScope: nil)
+        }
+        guard file.lastPathComponent == stored.workout.id.uuidString else { throw CocoaError(.fileReadCorruptFile) }
+        return stored
+    }
+
     // Write before dismissing the active session, even if the process exits before upload.
-    func stage(_ workout: Workout) throws {
+    func stage(_ workout: Workout, workoutDraftScope: String? = nil) throws {
         _ = try getCurrentUserId()
         guard let pendingDirectory else { throw CocoaError(.fileNoSuchFile) }
         try Self.fileLock.withLock {
             try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
             let file = pendingDirectory.appendingPathComponent(workout.id.uuidString)
-            try JSONEncoder().encode(workout).write(to: file, options: .atomic)
+            try JSONEncoder().encode(PendingWorkout(workout: workout, draftScope: workoutDraftScope))
+                .write(to: file, options: .atomic)
         }
     }
 
     func pendingWorkouts() -> [Workout] {
-        guard let pendingDirectory, (try? getCurrentUserId()) != nil else { return [] }
+        guard pendingDirectory != nil, (try? getCurrentUserId()) != nil else { return [] }
         return Self.fileLock.withLock {
-            let files = try? FileManager.default.contentsOfDirectory(
-                at: pendingDirectory, includingPropertiesForKeys: nil)
-            return (files ?? []).compactMap { file in
-                try? JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
-            }
+            return ((try? pendingFiles()) ?? []).compactMap { try? readPending($0).workout }
         }
     }
 }

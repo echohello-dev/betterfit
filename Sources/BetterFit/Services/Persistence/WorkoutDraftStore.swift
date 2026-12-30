@@ -65,6 +65,40 @@ public struct WorkoutDraftStore {
         try FileManager.default.removeItem(at: fileURL)
     }
 
+    /// Local validation and durable completion evidence remain mandatory offline.
+    public func loadForRestoration(
+        localCompletedWorkoutIDs: () throws -> Set<UUID>,
+        allowOfflineResume: Bool = false,
+        fetchHistory: () async throws -> [Workout]
+    ) async throws -> WorkoutDraft? {
+        try Task.checkCancellation()
+        var completedIDs = try localCompletedWorkoutIDs()
+        guard try load(completedWorkoutIDs: completedIDs) != nil else { return nil }
+        do {
+            let history = try await fetchHistory()
+            completedIDs.formUnion(history.filter(\.isCompleted).map(\.id))
+        } catch {
+            try Task.checkCancellation()
+            guard allowOfflineResume, Self.isConnectivityFailure(error) else { throw error }
+        }
+        try Task.checkCancellation()
+        // Uploads and account changes may occur while the history request waits.
+        completedIDs.formUnion(try localCompletedWorkoutIDs())
+        return try load(completedWorkoutIDs: completedIDs)
+    }
+
+    private static func isConnectivityFailure(_ error: Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+             .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+             .internationalRoamingOff, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func isValid(_ draft: WorkoutDraft) -> Bool {
         guard !draft.workout.isCompleted, draft.exerciseIndex >= 0, draft.setIndex >= 0 else { return false }
         return draft.workout.exercises.allSatisfy { exercise in
