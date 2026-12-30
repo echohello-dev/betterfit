@@ -363,7 +363,7 @@ final class SupabasePersistenceTests: XCTestCase {
         let cloud = try await service(stub, alice)
         let app = BetterFit(persistenceService: cloud)
         await app.initialLoad?.value
-        let workout = Workout(name: "Session")
+        let workout = Workout(name: "Session", duration: 90, isCompleted: true)
         try Data().write(to: root)
         XCTAssertFalse(app.completeWorkout(workout, saveToHealthKit: false))
         XCTAssertTrue(app.getWorkoutHistory().isEmpty)
@@ -371,6 +371,9 @@ final class SupabasePersistenceTests: XCTestCase {
         stub.fail("workouts")
         XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
         XCTAssertEqual(cloud.pendingWorkouts(), [workout])
+        XCTAssertEqual(cloud.pendingCompletions().first?.firstCredit, true)
+        XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+        XCTAssertEqual(cloud.pendingCompletions().first?.firstCredit, false)
     }
 
     func testHistoryFailureDoesNotBlockProfileOrRecovery() async throws {
@@ -581,6 +584,64 @@ extension SupabasePersistenceTests {
             await restored.initialLoad?.value
             XCTAssertEqual(Set(restored.getWorkoutHistory().map(\.id)), [historical.id, fresh.id])
             XCTAssertEqual(restored.socialManager.getUserProfile().totalWorkouts, 41)
+        }
+    }
+
+    func testStagedFirstCreditSurvivesExitBeforeJournalAndRejectedRetry() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        var workout = Workout(name: "Quick", duration: 90, isCompleted: true, tracksSets: true)
+        try await cloud.saveWorkout(workout)
+        workout.exercises = [WorkoutExercise(exercise: exercise, sets: [ExerciseSet(reps: 8, isCompleted: true)])]
+        // Simulate termination immediately after the atomic stage, before progress.record.
+        try cloud.stage(workout, firstCredit: true)
+        XCTAssertFalse(WorkoutProgressJournal(store: cloud).awaitsUpload(workout.id))
+
+        let other = BetterFit(persistenceService: try await service(stub, bob))
+        await other.initialLoad?.value
+        XCTAssertTrue(other.getWorkoutHistory().isEmpty)
+        XCTAssertEqual(other.socialManager.getUserProfile().totalWorkouts, 0)
+        XCTAssertEqual(cloud.pendingWorkouts(), [workout])
+
+        stub.fail("workouts")
+        let offline = BetterFit(persistenceService: try await service(stub, alice))
+        await offline.initialLoad?.value
+        XCTAssertTrue(WorkoutProgressJournal(store: cloud).awaitsUpload(workout.id))
+        XCTAssertEqual(offline.socialManager.getUserProfile().totalWorkouts, 0)
+        stub.recover()
+        for launch in 0..<3 {
+            let app = BetterFit(persistenceService: try await service(stub, alice))
+            await app.initialLoad?.value
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), [workout.id])
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 1)
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+            XCTAssertEqual(stub.rows("workouts").count, 1)
+            // A subsequent edit to the credited row must not recreate its journal.
+            if launch == 0 { try cloud.stage(workout, firstCredit: false) }
+        }
+    }
+
+    func testSaveOnlyEmptyAndLegacyStagingCannotInventCredit() async throws {
+        struct LegacyEnvelope: Encodable {
+            let workout: Workout
+            let draftScope: String
+        }
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        try cloud.stage(Workout(name: "Edit", duration: 90, isCompleted: true), firstCredit: false)
+        try cloud.stage(Workout(name: "Empty", isCompleted: true, tracksSets: true), firstCredit: true)
+        let directory = root.appendingPathComponent("BetterFit/Pending/\(alice)")
+        let raw = Workout(name: "Raw", duration: 90, isCompleted: true)
+        let old = Workout(name: "Envelope", duration: 90, isCompleted: true)
+        try JSONEncoder().encode(raw).write(to: directory.appendingPathComponent(raw.id.uuidString))
+        try JSONEncoder().encode(LegacyEnvelope(workout: old, draftScope: "synthetic"))
+            .write(to: directory.appendingPathComponent(old.id.uuidString))
+        for _ in 0..<2 {
+            let app = BetterFit(persistenceService: try await service(stub, alice))
+            await app.initialLoad?.value
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 0)
+            XCTAssertEqual(stub.rows("workouts").count, 4)
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
         }
     }
 

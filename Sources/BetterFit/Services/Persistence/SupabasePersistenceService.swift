@@ -120,7 +120,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
             try Self.fileLock.withLock {
                 guard FileManager.default.fileExists(atPath: file.path) else { return }
-                let stored = try JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
+                let stored = try readPending(file).workout
                 if stored == workout { try FileManager.default.removeItem(at: file) }
             }
         }
@@ -508,24 +508,48 @@ extension SupabasePersistenceService {
 // MARK: - Pending uploads
 
 extension SupabasePersistenceService {
+    struct PendingWorkout: Codable {
+        let workout: Workout
+        // Absent on older envelopes. History alone cannot prove a first credit.
+        let firstCredit: Bool?
+    }
+
+    private func readPending(_ file: URL) throws -> PendingWorkout {
+        let data = try Data(contentsOf: file)
+        let decoder = JSONDecoder()
+        let stored: PendingWorkout
+        if let envelope = try? decoder.decode(PendingWorkout.self, from: data) {
+            stored = envelope
+        } else {
+            stored = PendingWorkout(workout: try decoder.decode(Workout.self, from: data), firstCredit: nil)
+        }
+        guard file.lastPathComponent == stored.workout.id.uuidString else { throw CocoaError(.fileReadCorruptFile) }
+        return stored
+    }
+
     // Write before dismissing the active session, even if the process exits before upload.
-    func stage(_ workout: Workout) throws {
+    func stage(_ workout: Workout, firstCredit: Bool = false) throws {
         _ = try getCurrentUserId()
         guard let pendingDirectory else { throw CocoaError(.fileNoSuchFile) }
         try Self.fileLock.withLock {
             try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
             let file = pendingDirectory.appendingPathComponent(workout.id.uuidString)
-            try JSONEncoder().encode(workout).write(to: file, options: .atomic)
+            let stored = PendingWorkout(workout: workout, firstCredit: firstCredit && workout.earnsTrainingCredit)
+            try JSONEncoder().encode(stored).write(to: file, options: .atomic)
         }
     }
 
     func pendingWorkouts() -> [Workout] {
+        pendingCompletions().map(\.workout)
+    }
+
+    func pendingCompletions() -> [PendingWorkout] {
         guard let pendingDirectory, (try? getCurrentUserId()) != nil else { return [] }
         return Self.fileLock.withLock {
             let files = try? FileManager.default.contentsOfDirectory(
                 at: pendingDirectory, includingPropertiesForKeys: nil)
             return (files ?? []).compactMap { file in
-                try? JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
+                try? readPending(file)
             }
         }
     }

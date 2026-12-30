@@ -72,7 +72,12 @@ public class BetterFit {
             hydrateFromLocalPersistence(localPersistence)
         } else {
             let cloud = self.persistenceService as? SupabasePersistenceService
-            let pending = cloud?.pendingWorkouts() ?? []
+            let staged = cloud?.pendingCompletions() ?? []
+            // A process exit can interrupt completion between staging and journalling.
+            for entry in staged where entry.firstCredit == true && entry.workout.earnsTrainingCredit {
+                progress.record(entry.workout)
+            }
+            let pending = staged.map(\.workout)
             mergePersistedWorkouts(pending)
             bodyMapManager.beginRestoration()
             let progress = Task {
@@ -134,7 +139,7 @@ public class BetterFit {
         if let workouts = try? await persistenceService.getWorkouts() {
             mergePersistedWorkouts(workouts)
             remoteReadLock.withLock {
-                for workout in workouts { progress.confirmUpload(workout.id) }
+                for workout in workouts where workout.earnsTrainingCredit { progress.confirmUpload(workout.id) }
             }
         }
         await readMissingProgress()
@@ -229,27 +234,29 @@ public class BetterFit {
     @discardableResult
     public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) -> Bool {
         let cloud = persistenceService as? SupabasePersistenceService
+        let history: [Workout]
+        let firstCredit: Bool
         do {
-            try cloud?.stage(workout)
-            try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+            (history, firstCredit) = try withWorkoutHistory { current in
+                let first = workout.earnsTrainingCredit && !current.contains {
+                    $0.id == workout.id && $0.earnsTrainingCredit
+                }
+                try cloud?.stage(workout, firstCredit: first)
+                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+                current.removeAll { $0.id == workout.id }
+                current.append(workout)
+                return (current, first)
+            }
         } catch {
             return false
         }
         autoTrackingService.stopTracking()
 
-        // Record in history (replace if same ID already exists so retries don't duplicate)
-        let (history, isNew) = withWorkoutHistory { currentWorkouts in
-            let count = currentWorkouts.count
-            currentWorkouts.removeAll { $0.id == workout.id }
-            currentWorkouts.append(workout)
-            return (currentWorkouts, currentWorkouts.count > count)
-        }
-
         // Update recovery map
         bodyMapManager.recordWorkout(workout)
 
         // Update streak
-        if isNew {
+        if firstCredit {
             remoteReadLock.withLock {
                 if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
@@ -438,11 +445,11 @@ public class BetterFit {
     // MARK: - Private Helpers
 
     private func withWorkoutHistory<Result>(
-        _ operation: (inout [Workout]) -> Result
-    ) -> Result {
+        _ operation: (inout [Workout]) throws -> Result
+    ) rethrows -> Result {
         workoutHistoryLock.lock()
         defer { workoutHistoryLock.unlock() }
-        return operation(&workoutHistory)
+        return try operation(&workoutHistory)
     }
 
     // MARK: - Health Integration
