@@ -72,7 +72,14 @@ public class BetterFit {
             hydrateFromLocalPersistence(localPersistence)
         } else {
             let cloud = self.persistenceService as? SupabasePersistenceService
-            let pending = cloud?.pendingWorkouts() ?? []
+            let staged = cloud?.pendingCompletions() ?? []
+            // A process exit can interrupt completion between staging and journalling.
+            for entry in staged where entry.firstCredit == true && entry.workout.earnsTrainingCredit {
+                if progress.record(entry.workout) {
+                    try? cloud?.markCreditJournalled(entry.workout.id)
+                }
+            }
+            let pending = staged.map(\.workout)
             mergePersistedWorkouts(pending)
             bodyMapManager.beginRestoration()
             let progress = Task {
@@ -249,8 +256,8 @@ public class BetterFit {
             remoteReadLock.withLock {
                 if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
-                } else {
-                    progress.record(workout)
+                } else if progress.record(workout) {
+                    try? cloud?.markCreditJournalled(workout.id)
                 }
             }
         }
@@ -466,7 +473,9 @@ extension BetterFit {
         return try withWorkoutHistory { currentWorkouts in
             let action = workout.completionAction(in: currentWorkouts)
             if action != .ignoreStale {
-                try (persistenceService as? SupabasePersistenceService)?.stage(workout, workoutDraftScope: scope)
+                try (persistenceService as? SupabasePersistenceService)?.stage(
+                    workout, workoutDraftScope: scope, firstCredit: action == .firstCredit
+                )
                 try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
                 currentWorkouts.removeAll { $0.id == workout.id }
                 currentWorkouts.append(workout)

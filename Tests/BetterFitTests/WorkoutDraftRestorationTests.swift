@@ -136,6 +136,42 @@ extension WorkoutDraftRestorationTests {
         XCTAssertEqual(WeeklyTargetsSummary(workouts: next.getWorkoutHistory()).workoutsDone, 1)
     }
 
+    @MainActor
+    func testStagedCreditSurvivesExitBeforeJournalWrite() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 4))
+        try await cloud.saveStreakData(currentStreak: 0, longestStreak: 8, lastWorkoutDate: nil)
+        var workout = draft.workout
+        workout.isCompleted = true
+        workout.tracksSets = true
+
+        // Stop immediately after staging, before completion can update the journal.
+        try cloud.stage(workout, workoutDraftScope: scope, firstCredit: true)
+        workout.name = "Before sync"
+        try cloud.stage(workout, workoutDraftScope: scope, firstCredit: false)
+        try cloud.acknowledgeWorkoutDraftCleared(for: owner, draftScope: scope)
+        XCTAssertNil(cloud.pendingCompletions().first?.draftScope)
+        XCTAssertEqual(cloud.pendingCompletions().first?.firstCredit, true)
+        for accepted in [false, true, true] {
+            stub.useLegacySchema(!accepted)
+            let app = BetterFit(persistenceService: try await service(stub))
+            await app.initialLoad?.value
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), [workout.id])
+            XCTAssertEqual(cloud.pendingWorkouts().count, accepted ? 0 : 1)
+            let profile = try await cloud.getUserProfile()
+            XCTAssertEqual(profile?.totalWorkouts, accepted ? 5 : 4)
+        }
+
+        workout.name = "Edited"
+        try cloud.stage(workout, workoutDraftScope: scope)
+        let relaunched = BetterFit(persistenceService: try await service(stub))
+        await relaunched.initialLoad?.value
+        XCTAssertEqual(relaunched.getWorkoutHistory().map(\.name), ["Edited"])
+        let profile = try await cloud.getUserProfile()
+        XCTAssertEqual(profile?.totalWorkouts, 5)
+    }
+
     func testRejectedWorkoutCreditsRemoteProgressOnlyAfterSuccessfulRetry() async throws {
         let stub = SupabaseStub()
         stub.useLegacySchema(true)
