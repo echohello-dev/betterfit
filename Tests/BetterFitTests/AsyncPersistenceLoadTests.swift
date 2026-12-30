@@ -3,6 +3,49 @@ import Testing
 
 @testable import BetterFit
 
+// MARK: - Cross-device profile credit
+
+extension AsyncPersistenceLoadTests {
+    @Test(arguments: [true, false])
+    func equalCloudTotalsRequireDistinctWorkoutAcknowledgements(lostReply: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let first = remoteWorkout()
+        let second = remoteWorkout()
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        store.failure = lostReply ? "lostReply" : "profileWrite"
+        let deviceA = try await launch(store)
+        _ = try await finish(first, app: deviceA, store: store)
+        store.failure = nil
+        if !lostReply {
+            // B shares cloud storage but has its own local journal.
+            store.progressRoot = root.appendingPathComponent("deviceB")
+            let deviceB = try await launch(store)
+            _ = try await finish(second, app: deviceB, store: store)
+            store.progressRoot = root
+        }
+        #expect(store.profile.totalWorkouts == 41)
+        let file = try #require(store.progressFile)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+
+        for _ in 0..<2 {
+            let restored = try await launch(store)
+            let expected = lostReply ? 41 : 42
+            #expect(restored.socialManager.getUserProfile().totalWorkouts == expected)
+            #expect(store.profile.totalWorkouts == expected)
+            #expect(store.profile.longestStreak == 20)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+}
+
 struct AsyncPersistenceLoadTests {
     private enum StubError: Error {
         case profileReadFailed
@@ -262,6 +305,7 @@ struct AsyncPersistenceLoadTests {
 
         private var hasSavedStreak: Bool
         private var hasProfile: Bool
+        private var creditedIDs = Set<UUID>()
         var progressWrites = 0
         var profileReads = 0
         var streakReads = 0
@@ -309,6 +353,14 @@ struct AsyncPersistenceLoadTests {
         func getActivePlan() async throws -> TrainingPlan? { nil }
         func getPlans() async throws -> [TrainingPlan] { [] }
         func deletePlan(_ planId: UUID) async throws {}
+        func creditWorkouts(_ ids: Set<UUID>, profile: UserProfile) async throws -> Int {
+            if failure == "profileWrite" { throw StubError.profileReadFailed }
+            var updated = profile
+            updated.totalWorkouts = self.profile.totalWorkouts + ids.subtracting(creditedIDs).count
+            creditedIDs.formUnion(ids)
+            try await saveUserProfile(updated)
+            return updated.totalWorkouts
+        }
         func saveUserProfile(_ profile: UserProfile) async throws {
             if failure == "profileWrite" { throw StubError.profileReadFailed }
             progressWrites += 1
