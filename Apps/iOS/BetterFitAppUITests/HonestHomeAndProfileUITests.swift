@@ -125,13 +125,20 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts[plannedLength].firstMatch.waitForExistence(timeout: 5))
         attachScreenshot("fresh-home-adopted", of: app)
+        verifyEmptyFrequent(in: app)
+    }
 
+    private func verifyEmptyFrequent(in app: XCUIApplication) {
         let frequentTab = app.buttons["Frequent"]
         scrollUntilHittable(frequentTab, in: app)
         frequentTab.tap()
         XCTAssertTrue(
             app.staticTexts["No frequent workouts yet"].waitForExistence(timeout: 5),
             "Fresh user should see an honest empty state under Frequent"
+        )
+        app.scrollForTap(
+            app.staticTexts["No frequent workouts yet"], below: app.buttons["Profile"].frame.maxY,
+            above: app.buttons["Start workout"].frame.minY
         )
         attachScreenshot("fresh-home-frequent-empty", of: app)
         XCTAssertFalse(app.staticTexts["home-frequent-row-0"].exists)
@@ -161,7 +168,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["2/4"].exists, "Fabricated '2/4' achievements must not appear")
 
         let yearEmpty = app.staticTexts["No activity yet"]
-        scrollUntilVisible(yearEmpty, in: app)
+        scrollUntilHittable(yearEmpty, in: app)
         XCTAssertTrue(yearEmpty.exists, "Fresh profile should show honest empty state instead of fake heatmap")
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] '0 workouts logged'")).firstMatch.exists,
@@ -189,6 +196,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         logSet.tap()
 
         let finishButton = app.buttons["Finish workout"]
+        app.scrollInWorkout(to: finishButton)
         XCTAssertTrue(finishButton.waitForExistence(timeout: 5))
         finishButton.tap()
 
@@ -229,7 +237,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         let loggedCaption = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] '1 workout logged'")
         ).firstMatch
-        scrollUntilVisible(loggedCaption, in: app)
+        scrollUntilHittable(loggedCaption, in: app)
         XCTAssertTrue(loggedCaption.exists, "Profile should show '1 workout logged' after real completion")
         XCTAssertFalse(app.staticTexts["No activity yet"].exists)
         attachScreenshot("existing-profile-year", of: app)
