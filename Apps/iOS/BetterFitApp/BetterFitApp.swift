@@ -181,58 +181,13 @@ struct BetterFitApp: App {
     // MARK: - Data Migration
 
     private func migrateGuestDataIfNeeded() async {
-        guard authService.isAuthenticated else { return }
-
-        // Get guest data
-        let localPersistence = LocalPersistenceService()
-
+        guard authService.isAuthenticated, let accountID = authService.user?.id else { return }
         do {
-            // Check if there's any guest data to migrate
-            let workouts = try await localPersistence.getWorkouts()
-            guard !workouts.isEmpty else { return }
-
-            // Migrate to Supabase
-            let supabasePersistence = authService.makePersistenceService()
-
-            // Migrate workouts
-            for workout in workouts {
-                try await supabasePersistence.saveWorkout(workout)
-            }
-
-            // Migrate templates
-            let templates = try await localPersistence.getTemplates()
-            for template in templates {
-                try await supabasePersistence.saveTemplate(template)
-            }
-
-            // Migrate plans
-            let plans = try await localPersistence.getPlans()
-            for plan in plans {
-                try await supabasePersistence.savePlan(plan)
-            }
-
-            // Migrate user profile
-            if let profile = try await localPersistence.getUserProfile() {
-                try await supabasePersistence.saveUserProfile(profile)
-            }
-
-            // Migrate body map recovery
-            if let recovery = try await localPersistence.getBodyMapRecovery() {
-                try await supabasePersistence.saveBodyMapRecovery(recovery)
-            }
-
-            // Migrate streak data
-            let streakData = try await localPersistence.getStreakData()
-            try await supabasePersistence.saveStreakData(
-                currentStreak: streakData.currentStreak,
-                longestStreak: streakData.longestStreak,
-                lastWorkoutDate: streakData.lastWorkoutDate
+            try await GuestDataMigration.copy(
+                from: setupDefaults,
+                to: authService.makePersistenceService(),
+                isCurrentAccount: { authService.isAuthenticated && authService.user?.id == accountID }
             )
-
-            // Don't clear guest data yet (keep as backup per ADR)
-            // try await localPersistence.clearAllData()
-
-            print("Successfully migrated guest data to Supabase")
         } catch {
             print("Failed to migrate guest data: \(error)")
         }
