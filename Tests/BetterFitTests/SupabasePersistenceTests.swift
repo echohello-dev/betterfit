@@ -320,6 +320,47 @@ final class SupabasePersistenceTests: XCTestCase {
         XCTAssertEqual(try guest.getWorkoutsSynchronously().map(\.name), ["Guest"])
     }
 
+    func testUploadedWorkoutReplaysMissingProgressOnlyOnceForItsOwner() async throws {
+        let stub = SupabaseStub()
+        let workout = Workout(name: "Offline", isCompleted: true)
+        do {
+            let cloud = try await service(stub, alice)
+            try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 4))
+            try await cloud.saveStreakData(currentStreak: 0, longestStreak: 8, lastWorkoutDate: nil)
+            stub.fail("user_profiles", "streak_data")
+            let app = BetterFit(persistenceService: cloud)
+            await app.initialLoad?.value
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if cloud.pendingWorkouts().isEmpty && !stub.rows("body_map_recovery").isEmpty { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+            XCTAssertEqual(stub.rows("workouts").count, 1)
+        }
+
+        stub.fail("workouts", "user_profiles", "streak_data")
+        let offline = BetterFit(persistenceService: try await service(stub, alice))
+        await offline.initialLoad?.value
+        stub.recover()
+        let other = BetterFit(persistenceService: try await service(stub, bob))
+        await other.initialLoad?.value
+        XCTAssertTrue(other.getWorkoutHistory().isEmpty)
+        XCTAssertEqual(other.socialManager.getUserProfile().totalWorkouts, 0)
+        XCTAssertEqual(other.socialManager.getCurrentStreak(), 0)
+
+        for _ in 0..<2 {
+            let cloud = try await service(stub, alice)
+            let app = BetterFit(persistenceService: cloud)
+            await app.initialLoad?.value
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), [workout.id])
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 5)
+            XCTAssertEqual(app.socialManager.getCurrentStreak(), 1)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), 8)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+        }
+    }
+
     func testCompletionStagesBeforeReturningAndRefusesFailedWrite() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub, alice)
