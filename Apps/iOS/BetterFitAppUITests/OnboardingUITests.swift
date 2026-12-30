@@ -146,6 +146,24 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(firstExercise.waitForExistence(timeout: 5))
     }
 
+    func testSkippingGymStillRequiresPlanReview() {
+        continueAfterFailure = false
+        let app = makeOnboardingApp()
+        app.launch()
+        defer { app.terminate() }
+        for id in ["onboarding-get-started", "onboarding-next-button", "onboarding-next-button",
+                   "onboarding-preset-bodyweightOnly", "onboarding-skip-gym"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+        }
+        let finish = app.buttons["onboarding-finish-button"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        finish.tap()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+    }
+
     func testBackNavigationPreservesSelectionsAndPreventsEmptyEquipment() throws {
         continueAfterFailure = false
         let app = makeOnboardingApp()

@@ -54,10 +54,10 @@ extension OnboardingView {
                 OnboardingFooterDock(
                     primaryTitle: "Preview my plan",
                     primaryIdentifier: "onboarding-next-button",
-                    primaryAction: { advance(to: .review) },
+                    primaryAction: { reviewPlan(skippingGym: false) },
                     secondaryTitle: "Skip gym setup",
                     secondaryIdentifier: "onboarding-skip-gym",
-                    secondaryAction: finishSkippingGym
+                    secondaryAction: { reviewPlan(skippingGym: true) }
                 )
             }
         }
@@ -131,7 +131,7 @@ extension OnboardingView {
 
     var reviewStep: some View {
         let exercises = firstWorkoutExercises
-        let trimmedGym = gym.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedGym = previewGym.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let gymLabel = trimmedGym.isEmpty ? GymProfileSet.defaultProfileName : trimmedGym
         let sessionTitle = "\(setup.firstWorkoutType.rawValue) Day"
 
@@ -198,7 +198,7 @@ extension OnboardingView {
             OnboardingFooterDock(
                 primaryTitle: "View my plan",
                 primaryIdentifier: "onboarding-finish-button",
-                primaryAction: finishWithGym
+                primaryAction: finishReview
             )
         }
     }

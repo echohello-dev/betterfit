@@ -7,6 +7,12 @@ public enum TrainingSetupScope: Equatable, Hashable, Sendable {
     case guest
     case account(UUID)
 
+    /// An unscoped legacy setup has no reliable owner. Ask each account without its own setup.
+    public func needsAccountSetup(in defaults: UserDefaults) -> Bool {
+        guard case .account = self else { return false }
+        return TrainingSetupPreferences.load(from: defaults, scope: self) == nil
+    }
+
     public var storageKey: String {
         switch self {
         case .guest:
@@ -175,12 +181,18 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
         sessionKind(onDayOffset: 0) ?? split.sessionKinds.first ?? .fullBody
     }
 
+    func sessions(weekIndex: Int) -> [PlannedSessionKind] {
+        (0..<7).compactMap { sessionKind(onDayOffset: weekIndex * 7 + $0) }
+    }
+
     /// Builds a real `TrainingPlan` for `BetterFit.planManager`.
     public func makeTrainingPlan(createdDate: Date = .now) -> TrainingPlan {
         let clamped = Self.clampedDays(daysPerWeek)
         let summary = "\(clamped) days · \(workoutDurationMinutes) min · \(experience.title)"
-        let weeks = (1...4).map { weekNumber in
-            TrainingWeek(weekNumber: weekNumber, workouts: [], notes: summary)
+        let ids = Dictionary(uniqueKeysWithValues: split.sessionKinds.map { ($0, UUID()) })
+        let weeks = (0..<4).map { index in
+            let workouts = sessions(weekIndex: index).compactMap { ids[$0] }
+            return TrainingWeek(weekNumber: index + 1, workouts: workouts, notes: summary)
         }
         return TrainingPlan(
             id: planID ?? UUID(),
