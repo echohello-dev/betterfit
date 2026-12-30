@@ -132,12 +132,14 @@ extension RootTabView {
             defer { isFinishingSession = false }
             do {
                 guard !Task.isCancelled else { return }
-                // Await the existing history API before removing the recovery
-                // checkpoint. This changes no history storage implementation.
-                try await betterFit.persistenceService.saveWorkout(workout)
                 guard !Task.isCancelled, loadedDraftScope == scope,
                       betterFit.getActiveWorkout()?.id == workout.id else { return }
-                betterFit.completeWorkout(workout)
+                // Completion stages the workout before changing session state.
+                // A failed stage must leave both the session and draft intact.
+                guard betterFit.completeWorkout(workout) else {
+                    sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
+                    return
+                }
                 activeWorkoutId = nil
                 showActiveSession = false
                 NotificationCenter.default.post(name: .workoutCompleted, object: nil)

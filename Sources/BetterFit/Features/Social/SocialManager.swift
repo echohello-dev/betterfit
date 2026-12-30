@@ -41,6 +41,29 @@ public class SocialManager {
         return streak.lastWorkoutDate
     }
 
+    /// Restore persisted streak counters without incrementing workout totals.
+    /// The current streak has lapsed if the last workout is older than yesterday.
+    public func restoreStreak(
+        currentStreak: Int,
+        longestStreak: Int,
+        lastWorkoutDate: Date?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        let storedCurrent = max(0, currentStreak)
+        let sanitizedLongest = max(storedCurrent, longestStreak)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))
+        let lapsed = lastWorkoutDate.flatMap { last in yesterday.map { last < $0 } } ?? false
+        let sanitizedCurrent = lapsed ? 0 : storedCurrent
+        streak = Streak(
+            currentStreak: sanitizedCurrent,
+            longestStreak: sanitizedLongest,
+            lastWorkoutDate: lastWorkoutDate
+        )
+        userProfile.currentStreak = sanitizedCurrent
+        userProfile.longestStreak = max(userProfile.longestStreak, sanitizedLongest)
+    }
+
     // MARK: - Challenge Management
 
     /// Get all challenges
