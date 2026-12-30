@@ -461,7 +461,10 @@ struct AsyncPersistenceLoadTests {
         var delaySnapshot = false
         var recovery: BodyMapRecovery?
         func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {
-            lock.withLock { self.recovery = recovery }
+            // Only the delayed-read fixture supplies a persistent recovery baseline.
+            lock.withLock {
+                if self.recovery != nil { self.recovery = recovery }
+            }
             writes.continuation.yield(("recovery", 1))
         }
         func getBodyMapRecovery() async throws -> BodyMapRecovery? {
