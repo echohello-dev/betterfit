@@ -144,10 +144,11 @@ public struct ProfileTrainingSummary: Equatable, Sendable {
         calendar: Calendar
     ) -> [Achievement] {
         let hasBenchMilestone = personalRecords.contains { entry in
-            entry.exerciseName.localizedCaseInsensitiveContains("bench") && entry.maxWeight >= 60
+            let lift = entry.exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return (lift == "bench press" || lift == "barbell bench press") && entry.maxWeight >= 60
         }
         let earlySessionsCount = workouts.filter { workout in
-            calendar.component(.hour, from: workout.date) < 7
+            calendar.component(.hour, from: workout.date) == 6
         }.count
         let monthCutoff = calendar.date(byAdding: .day, value: -30, to: now) ?? now
         let monthlyKilograms = workouts
@@ -163,9 +164,9 @@ public struct ProfileTrainingSummary: Equatable, Sendable {
                 isEarned: bestStreak >= 10
             ),
             Achievement(
-                id: "bodyweight-bench",
+                id: "bench-press-60kg",
                 systemImage: "dumbbell.fill",
-                title: "Bodyweight bench",
+                title: "60 kg bench press",
                 isEarned: hasBenchMilestone
             ),
             Achievement(
