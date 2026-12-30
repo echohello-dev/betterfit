@@ -8,6 +8,7 @@ extension WorkoutHomeView {
         let type: WorkoutType
         let name: String
         let dayLabel: String?
+        var savedExercises: [PlannedExercise]?
     }
 
     private struct DemoSessionRow {
@@ -31,7 +32,11 @@ extension WorkoutHomeView {
 
         var options: [HomeSessionOption] = []
         for candidate in suggestionCandidates() {
-            let compatible = compatibleExercises(for: candidate.type, equipment: availableEquipment)
+            let compatible = compatibleExercises(
+                for: candidate.type,
+                equipment: availableEquipment,
+                savedExercises: candidate.savedExercises
+            )
             guard !compatible.isEmpty else { continue }
             options.append(makeSuggestedOption(candidate: candidate, exercises: compatible))
             if options.count == 3 { break }
@@ -72,10 +77,12 @@ extension WorkoutHomeView {
 
     func compatibleExercises(
         for type: WorkoutType,
-        equipment: Set<Equipment>
+        equipment: Set<Equipment>,
+        savedExercises: [PlannedExercise]? = nil
     ) -> [PlannedExercise] {
         guard !equipment.isEmpty, let manager = planManager else { return [] }
-        return manager.exercises(for: type).filter { equipment.contains($0.equipmentRequired) }
+        let planned = savedExercises ?? manager.exercises(for: type)
+        return planned.filter { equipment.contains($0.equipmentRequired) }
     }
 
     // MARK: - Private Builders
@@ -102,7 +109,8 @@ extension WorkoutHomeView {
                         SuggestionCandidate(
                             type: type,
                             name: day.name ?? "\(type.rawValue) Day",
-                            dayLabel: day.dayOfWeek
+                            dayLabel: day.dayOfWeek,
+                            savedExercises: day.exercises
                         )
                     )
                 }
