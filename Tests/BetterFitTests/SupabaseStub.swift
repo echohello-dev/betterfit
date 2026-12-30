@@ -9,11 +9,13 @@ import Supabase
 final class SupabaseStub: @unchecked Sendable {
     private let lock = NSLock()
     private var tables: [String: [[String: Any]]] = [:]
+    private var legacySchema = false
     private var failingTables: Set<String> = []
     let host = "\(UUID().uuidString.lowercased()).invalid"
 
     init() { StubProtocol.register(self, host: host) }
 
+    func useLegacySchema(_ enabled: Bool) { lock.withLock { legacySchema = enabled } }
     func fail(_ tables: String...) { lock.withLock { failingTables = Set(tables) } }
     func recover() { lock.withLock { failingTables = [] } }
     func rows(_ table: String) -> [[String: Any]] { lock.withLock { tables[table] ?? [] } }
@@ -55,6 +57,9 @@ final class SupabaseStub: @unchecked Sendable {
                 let incoming = (json as? [[String: Any]]) ?? [json as? [String: Any]].compactMap { $0 }
                 let key = query.first { $0.name == "on_conflict" }?.value ?? "id"
                 for row in incoming {
+                    if legacySchema, table == "workouts", row["tracks_sets"] != nil {
+                        return (400, Data(#"{"code":"PGRST204","message":"Unknown column tracks_sets"}"#.utf8))
+                    }
                     var stored = tables[table] ?? []
                     stored.removeAll { "\($0[key] ?? "")" == "\(row[key] ?? "")" }
                     stored.append(row)
