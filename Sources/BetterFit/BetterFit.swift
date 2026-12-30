@@ -68,6 +68,7 @@ public class BetterFit {
             let cloud = self.persistenceService as? SupabasePersistenceService
             let pending = cloud?.pendingWorkouts() ?? []
             mergePersistedWorkouts(pending)
+            bodyMapManager.beginRestoration()
             initialLoad = Task {
                 await loadPersistedData()
                 for workout in pending { try? await cloud?.upload(workout) }
@@ -119,9 +120,8 @@ public class BetterFit {
         for template in (try? await persistenceService.getTemplates()) ?? [] {
             templateManager.addTemplate(template)
         }
-        if let recovery = try? await persistenceService.getBodyMapRecovery() {
-            bodyMapManager.restore(recovery)
-        }
+        let recovery = try? await persistenceService.getBodyMapRecovery()
+        bodyMapManager.finishRestoration(recovery)
         notifyHistoryDidChange()
     }
 
@@ -254,6 +254,9 @@ public class BetterFit {
                     longestStreak: socialManager.getLongestStreak(),
                     lastWorkoutDate: socialManager.getLastWorkoutDate()
                 )
+                // Do not write a provisional map that could become our own
+                // startup baseline and have its activity applied twice.
+                await initialLoad?.value
                 try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
             }
         }
