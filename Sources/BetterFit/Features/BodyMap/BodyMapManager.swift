@@ -20,6 +20,8 @@ public class BodyMapManager {
         return updatedMap
     }
     
+    func restore(_ recovery: BodyMapRecovery) { recoveryMap = recovery }
+
     /// Record workout to update recovery map
     public func recordWorkout(_ workout: Workout) {
         let date = now()
