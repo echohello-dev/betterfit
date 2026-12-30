@@ -112,6 +112,11 @@ public class BetterFit {
             // Load workout history
             let persistedWorkouts = try await persistenceService.getWorkouts()
             mergePersistedWorkouts(persistedWorkouts)
+            remoteReadLock.withLock {
+                for workout in persistedWorkouts where workout.earnsTrainingCredit {
+                    progress.confirmUpload(workout.id)
+                }
+            }
             didLoadWorkouts = true
         } catch {
             print("Failed to load persisted workouts: \(error)")
@@ -239,8 +244,10 @@ public class BetterFit {
         if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
-                if persistenceService is LocalPersistenceService || progress.record(workout) {
+                if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
+                } else {
+                    progress.record(workout)
                 }
             }
         }
@@ -262,16 +269,24 @@ public class BetterFit {
                 }
             }
         } else {
-            Task {
-                try? await persistenceService.saveWorkout(workout)
-                if writesHealthKit {
-                    _ = await healthKitService.saveWorkout(workout)
-                }
+            if writesHealthKit {
+                Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
+                    // Preserve replacement order, including unlogged and logged versions of one ID.
+                    do {
+                        try await persistenceService.saveWorkout(workout)
+                        remoteReadLock.withLock {
+                            if workout.earnsTrainingCredit && progress.confirmUpload(workout.id) {
+                                socialManager.recordWorkout(date: workout.date)
+                            }
+                        }
+                    } catch {
+                        print("Workout upload failed: \(error)")
+                    }
                     await saveRemoteProgress()
                 }
             }
@@ -488,7 +503,8 @@ private extension BetterFit {
                     restoreStreak((streak.currentStreak, streak.longestStreak, streak.lastWorkoutDate),
                                   fallbackWorkouts: [])
                 } else {
-                    restoreStreak((0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+                    let confirmed = getWorkoutHistory().filter { !progress.awaitsUpload($0.id) }
+                    restoreStreak((0, 0, nil), fallbackWorkouts: confirmed)
                 }
                 if saved != nil {
                     remoteReads.streak = true
