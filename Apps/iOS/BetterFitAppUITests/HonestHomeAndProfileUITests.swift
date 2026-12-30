@@ -6,6 +6,12 @@ final class HonestHomeAndProfileUITests: XCTestCase {
     func testFreshGuestHomeAndProfileShowHonestDataAndUpdateAfterWorkout() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["Start workout"].waitForExistence(timeout: 10))
+        app.terminate()
+
         app.launchArguments = ["UI_TESTING"]
         app.launchEnvironment = [
             "SUPABASE_URL": "",
@@ -13,13 +19,18 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             "BETTERFIT_UI_TEST_ONBOARDING_ID": UUID().uuidString
         ]
         app.launch()
-        defer { app.terminate() }
 
         // Guided onboarding lets the user pick a session length; the earlier flow estimates one.
         let isGuidedFlow = completeBodyweightOnboarding(in: app)
         verifyFreshHomeSuggestionsAndFrequentEmpty(in: app, isGuidedFlow: isGuidedFlow)
         verifyFreshProfileZeroStats(in: app)
         completeOneSetAndFinishWorkout(in: app)
+        verifyExistingUserHomeAndProfile(in: app)
+
+        // Reuse the guest suite to verify persistence across a cold launch.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
         verifyExistingUserHomeAndProfile(in: app)
     }
 
@@ -45,8 +56,11 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertTrue(planHeading.waitForExistence(timeout: 5))
         if isGuidedFlow {
             let sixtyMinutes = app.buttons["onboarding-duration-60"]
-            scrollUntilHittable(sixtyMinutes, in: app)
-            tapRequired(sixtyMinutes)
+            let next = app.buttons["onboarding-next-button"]
+            XCTAssertTrue(next.waitForExistence(timeout: 5))
+            app.scrollForTap(sixtyMinutes, below: app.frame.minY + 100, above: next.frame.minY - 24)
+            sixtyMinutes.tap()
+            XCTAssertTrue((sixtyMinutes.value as? String)?.hasPrefix("Selected") == true)
         }
         tapRequired(app.buttons["Set up my gym"])
         XCTAssertTrue(app.staticTexts["Set up your gym"].waitForExistence(timeout: 5))
@@ -56,6 +70,9 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             XCTAssertEqual(app.buttons["gym-equipment-barbell"].value as? String, "Not available")
             tapRequired(app.buttons["Preview my plan"])
             XCTAssertTrue(app.staticTexts["Your plan is ready"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH '60 min ·'")
+            ).firstMatch.waitForExistence(timeout: 5))
             tapRequired(app.buttons["onboarding-finish-button"])
         } else {
             tapRequired(app.buttons["View my plan"])
@@ -117,6 +134,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             "Fresh user should see an honest empty state under Frequent"
         )
         attachScreenshot("fresh-home-frequent-empty", of: app)
+        XCTAssertFalse(app.staticTexts["home-frequent-row-0"].exists)
         XCTAssertFalse(app.staticTexts["Pull B"].exists, "Hardcoded 'Pull B' must not appear in normal mode")
         XCTAssertFalse(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done 14 times'")).firstMatch.exists,
@@ -126,7 +144,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
 
     private func verifyFreshProfileZeroStats(in app: XCUIApplication) {
         openProfile(in: app)
-        XCTAssertTrue(app.staticTexts["Guest"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Guest"].firstMatch.waitForExistence(timeout: 3))
         attachScreenshot("fresh-profile-top", of: app)
         XCTAssertFalse(app.staticTexts["41k"].exists, "Fabricated '41k' volume must not appear on fresh profile")
         XCTAssertFalse(app.staticTexts["186"].exists, "Fabricated '186' minutes must not appear on fresh profile")
@@ -137,9 +155,9 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Trap bar deadlift"].exists, "Fabricated PR must not appear")
         XCTAssertFalse(app.staticTexts["345 lb"].exists, "Fabricated PR weight must not appear")
 
-        let achievementsCount = app.staticTexts["0/4"]
+        let achievementsCount = app.staticTexts["profile-achievements-count"]
         scrollUntilVisible(achievementsCount, in: app)
-        XCTAssertTrue(achievementsCount.exists, "Fresh profile should show 0/4 achievements")
+        XCTAssertEqual(achievementsCount.label, "0/4", "Fresh profile should show 0/4 achievements")
         XCTAssertFalse(app.staticTexts["2/4"].exists, "Fabricated '2/4' achievements must not appear")
 
         let yearEmpty = app.staticTexts["No activity yet"]
@@ -188,7 +206,10 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         scrollUntilHittable(frequentTab, in: app)
         frequentTab.tap()
         let firstFrequent = app.staticTexts["home-frequent-row-0"]
-        scrollUntilHittable(firstFrequent, in: app)
+        app.scrollForTap(
+            firstFrequent, below: app.buttons["Profile"].frame.maxY,
+            above: app.buttons["Start workout"].frame.minY
+        )
         XCTAssertTrue(firstFrequent.waitForExistence(timeout: 5), "Completed workout should appear in Frequent")
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done once'")).firstMatch.exists,

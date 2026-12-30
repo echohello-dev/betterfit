@@ -92,6 +92,7 @@ final class ReleaseJourneyUITests: XCTestCase {
     private func logEditedFirstSet() {
         let load = app.textFields["session-set-load-0"]
         app.scrollInWorkout(to: load)
+        XCTAssertTrue(app.staticTexts["kg"].firstMatch.waitForExistence(timeout: 5))
         replaceText(in: load, with: "22.5")
         tap(app.buttons["Done"].firstMatch)
 
