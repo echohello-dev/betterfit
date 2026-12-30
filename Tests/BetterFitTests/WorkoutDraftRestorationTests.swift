@@ -137,6 +137,59 @@ extension WorkoutDraftRestorationTests {
     }
 
     @MainActor
+    func testNewestFirstPendingBatchExtendsStreakAcrossBothDays() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub)
+        let calendar = Calendar.current
+        let middle = calendar.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        let baseline = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: middle))
+        let latest = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: middle))
+        try await cloud.saveUserProfile(UserProfile(
+            username: "Synthetic", currentStreak: 3, longestStreak: 8, totalWorkouts: 40))
+        try await cloud.saveStreakData(currentStreak: 3, longestStreak: 8, lastWorkoutDate: baseline)
+
+        func stage(_ name: String, date: Date) throws {
+            var workout = draft.workout
+            workout.name = name
+            workout.date = date
+            workout.isCompleted = true
+            workout.tracksSets = true
+            try cloud.stage(workout, workoutDraftScope: scope, firstCredit: true)
+        }
+        try stage("Newer", date: latest)
+        try stage("Older", date: middle)
+
+        // Exercise reversed input independently of the filesystem's enumeration order.
+        let reversed = cloud.pendingCompletions().sorted { $0.workout.date > $1.workout.date }
+        let batch = reversed.map(\.workout)
+        XCTAssertEqual(batch.map(\.date), [latest, middle])
+        XCTAssertEqual(BetterFit.pendingInReplayOrder(reversed).map(\.workout.date), [middle, latest])
+
+        for launch in 0..<3 {
+            if launch == 1 {
+                for workout in batch {
+                    try cloud.stage(workout, workoutDraftScope: scope, firstCredit: false)
+                }
+            }
+            let app = BetterFit(persistenceService: try await service(stub))
+            await app.initialLoad?.value
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+            XCTAssertEqual(Set(app.getWorkoutHistory().map(\.id)), Set(batch.map(\.id)))
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 42)
+            XCTAssertEqual(app.socialManager.getCurrentStreak(), 5)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), 8)
+            XCTAssertEqual(app.socialManager.getLastWorkoutDate(), latest)
+            let saved = try await cloud.getStreakData()
+            XCTAssertEqual(saved.currentStreak, 5)
+            XCTAssertEqual(saved.longestStreak, 8)
+            XCTAssertEqual(saved.lastWorkoutDate, latest)
+            let profile = try await cloud.getUserProfile()
+            XCTAssertEqual(profile?.totalWorkouts, 42)
+            XCTAssertEqual(stub.rows("workouts").compactMap { $0["name"] as? String }, ["Older", "Newer"])
+        }
+    }
+
+    @MainActor
     func testOlderScopedUploadCannotRewindAnotherDevicesStreak() async throws {
         let stub = SupabaseStub()
         let first = try await service(stub)
