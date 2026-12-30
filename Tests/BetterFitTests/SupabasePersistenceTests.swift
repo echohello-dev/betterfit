@@ -25,6 +25,36 @@ final class SupabasePersistenceTests: XCTestCase {
         Exercise(name: "Bench Press", equipmentRequired: .barbell, muscleGroups: [.chest])
     }
 
+    @MainActor
+    func testGuestRecoveryAndStreakSurviveAccountSwitches() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stub = SupabaseStub()
+        let guest = LocalPersistenceService(userDefaults: defaults)
+        let first = try await service(stub, alice)
+        let second = try await service(stub, bob)
+        let fixtures: [(PersistenceProtocol, RecoveryStatus, Int)] = [
+            (guest, .fatigued, 3),
+            (first, .slightlyFatigued, 7),
+            (second, .sore, 11)
+        ]
+        for (store, status, best) in fixtures {
+            var recovery = BodyMapRecovery()
+            recovery.regions[.chest] = status
+            try await store.saveBodyMapRecovery(recovery)
+            try await store.saveStreakData(currentStreak: 1, longestStreak: best, lastWorkoutDate: Date())
+            let app = BetterFit(persistenceService: store)
+            await app.initialLoad?.value
+            XCTAssertEqual(app.bodyMapManager.getRecoveryStatus(for: .chest), status)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), best)
+        }
+
+        let returned = BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        XCTAssertEqual(returned.bodyMapManager.getRecoveryStatus(for: .chest), .fatigued)
+        XCTAssertEqual(returned.socialManager.getLongestStreak(), 3)
+    }
+
     func testEmptyQuickWorkoutRetainsNoCreditAfterSync() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub, alice)
