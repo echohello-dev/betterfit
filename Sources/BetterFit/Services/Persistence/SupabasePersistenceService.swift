@@ -5,10 +5,12 @@ import Supabase
 /// Supabase persistence service using PostgreSQL
 /// Used for authenticated users (cloud sync)
 public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgressOwner {
-    let progressAccountID: UUID?
-    let progressRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    var progressAccountID: UUID? { accountID }
+    let progressRoot: URL?
     private let client: SupabaseClient
-    private let encoder = JSONEncoder()
+    private let accountID: UUID?
+    private let pendingDirectory: URL?
+    private static let fileLock = NSLock()
     private let decoder = JSONDecoder()
 
     // MARK: - Table Names
@@ -24,18 +26,24 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
 
     // MARK: - Initialization
 
-    public init(supabaseClient: SupabaseClient) {
-        self.client = supabaseClient
-        progressAccountID = supabaseClient.auth.currentUser?.id
+    public init(supabaseClient: SupabaseClient, accountID: UUID? = nil,
+                storageRoot: URL? = nil) {
+        self.accountID = accountID ?? supabaseClient.auth.currentUser?.id
+        let root = storageRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        progressRoot = root
+        pendingDirectory = self.accountID.flatMap { id in
+            root?.appendingPathComponent("BetterFit/Pending/\(id)")
+        }
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
+        self.client = supabaseClient
     }
 
     // MARK: - Helpers
 
     /// Gets the current authenticated user's ID
-    private func getCurrentUserId() async throws -> UUID {
-        guard let user = client.auth.currentUser, user.id == progressAccountID else {
+    private func getCurrentUserId() throws -> UUID {
+        guard let user = client.auth.currentUser, user.id == accountID else {
             throw PersistenceError.notAuthenticated
         }
         return user.id
@@ -79,7 +87,12 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func saveWorkout(_ workout: Workout) async throws {
-        let userId = try await getCurrentUserId()
+        try stage(workout)
+        try await upload(workout)
+    }
+
+    func upload(_ workout: Workout) async throws {
+        let userId = try getCurrentUserId()
         let record = WorkoutRecord(
             id: workout.id,
             userId: userId,
@@ -94,42 +107,63 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
             .from(Tables.workouts)
             .upsert(record)
             .execute()
+        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
+            try Self.fileLock.withLock {
+                guard FileManager.default.fileExists(atPath: file.path) else { return }
+                let stored = try JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
+                if stored == workout { try FileManager.default.removeItem(at: file) }
+            }
+        }
+    }
+
+    private struct HistoryRow: Decodable {
+        let workout: Workout?
+
+        init(from decoder: Decoder) {
+            workout = try? Workout(from: decoder)
+        }
     }
 
     public func getWorkouts() async throws -> [Workout] {
         let data = try await client
             .from(Tables.workouts)
             .select()
-            .eq("user_id", value: try await getCurrentUserId().uuidString)
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .order("date", ascending: false)
             .execute()
             .data
-        return try decoder.decode([Workout].self, from: data)
+        let response = try decoder.decode([HistoryRow].self, from: data)
+        return response.compactMap(\.workout)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
         let startStr = ISO8601DateFormatter().string(from: startDate)
         let endStr = ISO8601DateFormatter().string(from: endDate)
 
-        let response: [Workout] =
-            try await client
+        let data = try await client
             .from(Tables.workouts)
             .select()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .gte("date", value: startStr)
             .lte("date", value: endStr)
             .order("date", ascending: false)
             .execute()
-            .value
-
-        return response
+            .data
+        let response = try decoder.decode([HistoryRow].self, from: data)
+        return response.compactMap(\.workout)
     }
 
     public func deleteWorkout(_ workoutId: UUID) async throws {
         try await client
             .from(Tables.workouts)
             .delete()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .eq("id", value: workoutId.uuidString)
             .execute()
+        if let file = pendingDirectory?.appendingPathComponent(workoutId.uuidString),
+           FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
     }
 
     // MARK: - Templates
@@ -158,7 +192,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func saveTemplate(_ template: WorkoutTemplate) async throws {
-        let userId = try await getCurrentUserId()
+        let userId = try getCurrentUserId()
         let record = TemplateRecord(
             id: template.id,
             userId: userId,
@@ -176,13 +210,13 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func getTemplates() async throws -> [WorkoutTemplate] {
-        let response: [WorkoutTemplate] =
-            try await client
+        let data = try await client
             .from(Tables.templates)
             .select()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .execute()
-            .value
-
+            .data
+        let response = try decoder.decode([WorkoutTemplate].self, from: data)
         return response
     }
 
@@ -190,6 +224,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         try await client
             .from(Tables.templates)
             .delete()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .eq("id", value: templateId.uuidString)
             .execute()
     }
@@ -222,7 +257,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func savePlan(_ plan: TrainingPlan) async throws {
-        let userId = try await getCurrentUserId()
+        let userId = try getCurrentUserId()
         let record = PlanRecord(
             id: plan.id,
             userId: userId,
@@ -241,25 +276,25 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func getActivePlan() async throws -> TrainingPlan? {
-        let response: [TrainingPlan] =
-            try await client
+        let data = try await client
             .from(Tables.plans)
             .select()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .limit(1)
             .execute()
-            .value
-
+            .data
+        let response = try decoder.decode([TrainingPlan].self, from: data)
         return response.first
     }
 
     public func getPlans() async throws -> [TrainingPlan] {
-        let response: [TrainingPlan] =
-            try await client
+        let data = try await client
             .from(Tables.plans)
             .select()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .execute()
-            .value
-
+            .data
+        let response = try decoder.decode([TrainingPlan].self, from: data)
         return response
     }
 
@@ -267,6 +302,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         try await client
             .from(Tables.plans)
             .delete()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .eq("id", value: planId.uuidString)
             .execute()
     }
@@ -325,11 +361,11 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func saveUserProfile(_ profile: UserProfile) async throws {
-        let userId = try await getCurrentUserId()
+        let userId = try getCurrentUserId()
         let record = ProfileRecord(
             id: profile.id,
             userId: userId,
-            username: profile.username,
+            username: profile.username == "User" ? "User-\(profile.id)" : profile.username,
             currentStreak: profile.currentStreak,
             longestStreak: profile.longestStreak,
             totalWorkouts: profile.totalWorkouts,
@@ -337,7 +373,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         )
         try await client
             .from(Tables.userProfiles)
-            .upsert(record)
+            .upsert(record, onConflict: "user_id")
             .execute()
     }
 
@@ -345,11 +381,16 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         let data = try await client
             .from(Tables.userProfiles)
             .select()
-            .eq("user_id", value: try await getCurrentUserId().uuidString)
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .limit(1)
             .execute()
             .data
-        return try decoder.decode([UserProfile].self, from: data).first
+        let response = try decoder.decode([UserProfile].self, from: data)
+        return response.first.map { profile in
+            var display = profile
+            if display.username == "User-\(profile.id)" { display.username = "User" }
+            return display
+        }
     }
 
     // MARK: - Body Map Recovery
@@ -368,7 +409,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {
-        let userId = try await getCurrentUserId()
+        let userId = try getCurrentUserId()
         let record = RecoveryRecord(
             userId: userId,
             regions: recovery.regions,
@@ -381,14 +422,14 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func getBodyMapRecovery() async throws -> BodyMapRecovery? {
-        let response: [BodyMapRecovery] =
-            try await client
+        let data = try await client
             .from(Tables.bodyMapRecovery)
             .select()
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .limit(1)
             .execute()
-            .value
-
+            .data
+        let response = try decoder.decode([BodyMapRecovery].self, from: data)
         return response.first
     }
 
@@ -401,13 +442,13 @@ extension SupabasePersistenceService {
     public func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?)
         async throws
     {
-        let userId = try await getCurrentUserId()
+        let userId = try getCurrentUserId()
 
         struct StreakDataRequest: Encodable {
             let userId: UUID
             let currentStreak: Int
             let longestStreak: Int
-            let lastWorkoutDate: String?
+            let lastWorkoutDate: Date?
 
             enum CodingKeys: String, CodingKey {
                 case userId = "user_id"
@@ -417,12 +458,11 @@ extension SupabasePersistenceService {
             }
         }
 
-        let lastWorkoutDateStr = lastWorkoutDate.map { ISO8601DateFormatter().string(from: $0) }
         let streakData = StreakDataRequest(
             userId: userId,
             currentStreak: currentStreak,
             longestStreak: longestStreak,
-            lastWorkoutDate: lastWorkoutDateStr
+            lastWorkoutDate: lastWorkoutDate
         )
 
         try await client
@@ -437,7 +477,7 @@ extension SupabasePersistenceService {
         struct StreakResponse: Decodable {
             let currentStreak: Int
             let longestStreak: Int
-            let lastWorkoutDate: String?
+            let lastWorkoutDate: Date?
 
             enum CodingKeys: String, CodingKey {
                 case currentStreak = "current_streak"
@@ -450,7 +490,7 @@ extension SupabasePersistenceService {
             try await client
             .from(Tables.streaks)
             .select()
-            .eq("user_id", value: try await getCurrentUserId().uuidString)
+            .eq("user_id", value: try getCurrentUserId().uuidString)
             .limit(1)
             .execute()
             .value
@@ -459,29 +499,52 @@ extension SupabasePersistenceService {
             return (0, 0, nil)
         }
 
-        let lastWorkoutDate: Date?
-        if let dateString = streakResponse.lastWorkoutDate {
-            lastWorkoutDate = ISO8601DateFormatter().date(from: dateString)
-        } else {
-            lastWorkoutDate = nil
-        }
-
         return (
             streakResponse.currentStreak,
             streakResponse.longestStreak,
-            lastWorkoutDate
+            streakResponse.lastWorkoutDate
         )
     }
 
     // MARK: - Migration
 
     public func clearAllData() async throws {
-        // Delete all user's data from all tables
-        try await client.from(Tables.workouts).delete().neq("id", value: "").execute()
-        try await client.from(Tables.templates).delete().neq("id", value: "").execute()
-        try await client.from(Tables.plans).delete().neq("id", value: "").execute()
-        try await client.from(Tables.userProfiles).delete().neq("id", value: "").execute()
-        try await client.from(Tables.bodyMapRecovery).delete().neq("id", value: "").execute()
-        try await client.from(Tables.streaks).delete().neq("id", value: "").execute()
+        let user = try getCurrentUserId()
+        if let pendingDirectory, FileManager.default.fileExists(atPath: pendingDirectory.path) {
+            try FileManager.default.removeItem(at: pendingDirectory)
+        }
+        if let progressFile, FileManager.default.fileExists(atPath: progressFile.path) {
+            try FileManager.default.removeItem(at: progressFile)
+        }
+        for table in [Tables.workouts, Tables.templates, Tables.plans, Tables.userProfiles,
+                      Tables.bodyMapRecovery, Tables.streaks] {
+            try await client.from(table).delete().eq("user_id", value: user.uuidString).execute()
+        }
+    }
+}
+
+// MARK: - Pending uploads
+
+extension SupabasePersistenceService {
+    // Write before dismissing the active session, even if the process exits before upload.
+    func stage(_ workout: Workout) throws {
+        _ = try getCurrentUserId()
+        guard let pendingDirectory else { throw CocoaError(.fileNoSuchFile) }
+        try Self.fileLock.withLock {
+            try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
+            let file = pendingDirectory.appendingPathComponent(workout.id.uuidString)
+            try JSONEncoder().encode(workout).write(to: file, options: .atomic)
+        }
+    }
+
+    func pendingWorkouts() -> [Workout] {
+        guard let pendingDirectory, (try? getCurrentUserId()) != nil else { return [] }
+        return Self.fileLock.withLock {
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: pendingDirectory, includingPropertiesForKeys: nil)
+            return (files ?? []).compactMap { file in
+                try? JSONDecoder().decode(Workout.self, from: Data(contentsOf: file))
+            }
+        }
     }
 }

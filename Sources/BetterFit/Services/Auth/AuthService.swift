@@ -97,7 +97,7 @@ public final class AuthService {
 
     /// Create a persistence service that uses the same session as this service.
     public func makePersistenceService() -> SupabasePersistenceService {
-        SupabasePersistenceService(supabaseClient: client)
+        SupabasePersistenceService(supabaseClient: client, accountID: user?.id)
     }
 }
 
