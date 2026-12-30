@@ -1,10 +1,30 @@
--- Deploy before enabling ID-based credit. Existing workout uploads omit this
--- column, so replacing an exercise payload does not erase the acknowledgement.
-alter table public.workouts add column if not exists profile_credited boolean not null default false;
+-- Deploy before ID-based clients. NULL preserves unknown historical credit:
+-- an aggregate cannot identify which old writes succeeded. Only an unattempted
+-- legacy journal entry can claim such a row. New uploads default to false.
+do $$
+begin
+    if not exists (
+        select from information_schema.columns
+        where table_schema = 'public' and table_name = 'workouts' and column_name = 'profile_credited'
+    ) then
+        alter table public.workouts add column profile_credited boolean;
+        alter table public.workouts alter column profile_credited set default false;
+
+        -- Preserve first credit for drafts and set-tracked rows without logged
+        -- sets. Older schemas have no tracks_sets key. Never rewrite totals.
+        update public.workouts w set profile_credited = false
+        where not w.is_completed or (
+            (to_jsonb(w)->>'tracks_sets' = 'true' or w.exercises @? '$[*].sets[*]')
+            and not (w.exercises @? '$[*].sets[*] ? (@.isCompleted == true || @.is_completed == true)')
+        );
+    end if;
+end;
+$$;
 
 create or replace function public.credit_workouts(
     p_user_id uuid, p_workout_ids uuid[], p_profile_id uuid, p_username text,
-    p_current_streak integer, p_longest_streak integer
+    p_current_streak integer, p_longest_streak integer,
+    p_pending_ids uuid[] default '{}'
 ) returns integer
 language plpgsql security invoker set search_path = ''
 as $$
@@ -34,7 +54,10 @@ begin
     end if;
 
     update public.workouts set profile_credited = true
-        where user_id = p_user_id and id = any(owned) and not profile_credited;
+        where user_id = p_user_id and id = any(owned) and (
+            profile_credited = false
+            or (profile_credited is null and id = any(p_pending_ids))
+        );
     get diagnostics added = row_count;
 
     insert into public.user_profiles as existing
@@ -49,5 +72,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.credit_workouts(uuid, uuid[], uuid, text, integer, integer) from public, anon;
-grant execute on function public.credit_workouts(uuid, uuid[], uuid, text, integer, integer) to authenticated;
+revoke execute on function public.credit_workouts(uuid, uuid[], uuid, text, integer, integer, uuid[]) from public, anon;
+grant execute on function public.credit_workouts(uuid, uuid[], uuid, text, integer, integer, uuid[]) to authenticated;
