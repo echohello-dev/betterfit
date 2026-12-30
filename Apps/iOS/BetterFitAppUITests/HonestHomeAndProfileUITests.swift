@@ -219,10 +219,13 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             above: app.buttons["Start workout"].frame.minY
         )
         XCTAssertTrue(firstFrequent.waitForExistence(timeout: 5), "Completed workout should appear in Frequent")
-        XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done once'")).firstMatch.exists,
-            "Completed workout should display honest count 'Done once'"
+        let count = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done once'")).firstMatch
+        XCTAssertTrue(count.exists, "Completed workout should display honest count 'Done once'")
+        app.scrollForTap(
+            count, below: app.buttons["Profile"].frame.maxY,
+            above: app.buttons["Start workout"].frame.minY
         )
+        XCTAssertLessThanOrEqual(count.frame.maxY, app.buttons["Start workout"].frame.minY)
         attachScreenshot("existing-home-frequent", of: app)
         firstFrequent.tap()
         XCTAssertTrue(
