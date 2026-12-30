@@ -111,8 +111,11 @@ enum WorkoutLogFormatting {
 
     /// Format a single workout's duration compactly (e.g. `"48 min"`, `"< 1 min"`, or `nil` if absent).
     static func sessionDuration(_ seconds: TimeInterval) -> String? {
-        guard seconds.isFinite, seconds > 0 else { return nil }
-        let minutes = Int((seconds / 60).rounded())
+        guard seconds.isFinite, seconds > 0,
+              let minutes = Int(exactly: (seconds / 60).rounded())
+        else {
+            return nil
+        }
         if minutes < 1 {
             return "< 1 min"
         }
@@ -130,15 +133,20 @@ enum WorkoutLogFormatting {
             return ("—", nil)
         }
         let totalMinutes = seconds / 60
+        guard let roundedMinutes = Int(exactly: totalMinutes.rounded()) else {
+            return ("—", nil)
+        }
         if totalMinutes < 1 {
             return ("< 1", "min")
         }
         if totalMinutes < 60 {
-            let mins = Int(totalMinutes.rounded())
-            return ("\(mins)", mins == 1 ? "min" : "mins")
+            return ("\(roundedMinutes)", roundedMinutes == 1 ? "min" : "mins")
         }
         let hours = seconds / 3600
         let roundedHours = (hours * 10).rounded() / 10
+        guard roundedHours.isFinite else {
+            return ("—", nil)
+        }
         let value = BFFormat.trimmed(roundedHours)
         return (value, value == "1" ? "hour" : "hours")
     }
