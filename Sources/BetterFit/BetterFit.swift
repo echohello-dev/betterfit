@@ -99,6 +99,10 @@ public class BetterFit {
     // MARK: - Data Loading
 
     private func hydrateFromLocalPersistence(_ localPersistence: LocalPersistenceService) {
+        if let recovery = try? localPersistence.getBodyMapRecoverySynchronously() {
+            bodyMapManager.restore(recovery)
+        }
+
         do {
             let persistedWorkouts = try localPersistence.getWorkoutsSynchronously()
             mergePersistedWorkouts(persistedWorkouts)
