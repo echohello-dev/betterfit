@@ -112,8 +112,10 @@ struct WorkoutSummaryView: View {
 
                 BFSpecStrip(
                     items: [
-                        BFSpecItem(value: durationLabel, label: "Duration"),
-                        BFSpecItem(value: volumeShort(data.volume), label: "Volume \(weightUnit.rawValue)"),
+                        BFSpecItem(value: durationLabel, label: "Duration",
+                                   accessibilityIdentifier: "workout-summary-duration"),
+                        BFSpecItem(value: volumeShort(data.volume), label: "Volume \(weightUnit.rawValue)",
+                                   accessibilityIdentifier: "workout-summary-volume"),
                         BFSpecItem(value: "\(data.sets)", label: "Sets"),
                     ],
                     ink: BFColors.identityInk
@@ -219,14 +221,11 @@ struct WorkoutSummaryView: View {
     }
 
     private var durationLabel: String {
-        let mins = Int(data.duration / 60)
-        return "\(mins)'"
+        WorkoutDurationFormatting.sessionDuration(data.duration) ?? "—"
     }
 
     private func volumeShort(_ kilograms: Double) -> String {
-        let value = weightUnit.convert(kilograms, from: .kg)
-        if value >= 1000 { return String(format: "%.1fk", value / 1000) }
-        return value > 0 ? String(format: "%.0f", value) : "—"
+        WorkoutLogFormatting.compactVolume(kilograms: kilograms, unit: weightUnit) ?? "—"
     }
 }
 

@@ -36,20 +36,20 @@ final class ReleaseJourneyUITests: XCTestCase {
         openTab("Workout")
         startFromPreview()
         logEditedFirstSet()
-        finishWorkout()
+        let summary = finishWorkout()
 
         openTab("Log")
         let added = workoutRowIDs().subtracting(earlierRows)
         XCTAssertEqual(added.count, 1, "Finishing should save exactly one workout")
         guard let rowID = added.first else { return }
-        verifyDetail(of: rowID, screenshot: "05-log-detail")
+        verifyDetail(of: rowID, summary: summary, screenshot: "05-log-detail")
 
         app.terminate()
         app.launch()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["onboarding-get-started"].exists, "Onboarding should not repeat")
         openTab("Log")
-        verifyDetail(of: rowID, screenshot: "06-log-detail-after-relaunch")
+        verifyDetail(of: rowID, summary: summary, screenshot: "06-log-detail-after-relaunch")
     }
 
     // MARK: - Steps
@@ -112,7 +112,7 @@ final class ReleaseJourneyUITests: XCTestCase {
         attach("03-logged-set")
     }
 
-    private func finishWorkout() {
+    private func finishWorkout() -> Metrics {
         let finish = app.buttons["Finish workout"]
         app.scrollInWorkout(to: finish)
         finish.tap()
@@ -121,10 +121,33 @@ final class ReleaseJourneyUITests: XCTestCase {
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5), "Summary should appear after finishing")
         attach("04-summary")
+        let summary = displayedMetrics(in: "summary")
         done.tap()
+        return summary
     }
 
-    private func verifyDetail(of rowID: String, screenshot: String) {
+    private struct Metrics: Equatable {
+        let duration: String
+        let volume: String
+    }
+
+    private func displayedMetrics(in screen: String) -> Metrics {
+        func value(_ name: String, label: String) -> String {
+            let metric = app.descendants(matching: .any)["workout-\(screen)-\(name)"].firstMatch
+            XCTAssertTrue(metric.waitForExistence(timeout: 5))
+            XCTAssertEqual(metric.label.lowercased(), label)
+            return metric.value as? String ?? ""
+        }
+        let metrics = Metrics(
+            duration: value("duration", label: "duration"),
+            volume: value("volume", label: "volume kg")
+        )
+        XCTAssertFalse(["", "—"].contains(metrics.duration))
+        XCTAssertEqual(metrics.volume, "293")
+        return metrics
+    }
+
+    private func verifyDetail(of rowID: String, summary: Metrics, screenshot: String) {
         tap(app.buttons[rowID])
         let set = app.descendants(matching: .any)["workout-detail-set-0-0"].firstMatch
         XCTAssertTrue(set.waitForExistence(timeout: 5))
@@ -134,6 +157,7 @@ final class ReleaseJourneyUITests: XCTestCase {
             "Unlogged planned sets must not be listed as lifted"
         )
         attach(screenshot)
+        XCTAssertEqual(displayedMetrics(in: "detail"), summary)
     }
 
     // MARK: - Helpers

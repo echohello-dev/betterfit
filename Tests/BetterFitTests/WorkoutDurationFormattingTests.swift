@@ -4,6 +4,17 @@ import Testing
 @testable import BetterFit
 
 struct WorkoutDurationFormattingTests {
+    @Test func roundsSessionDurationConsistentlyAtMinuteAndHourBoundaries() {
+        let cases: [(TimeInterval, String)] = [
+            (0.1, "< 1 min"), (29.999, "< 1 min"), (30, "1 min"),
+            (59.999, "1 min"), (60, "1 min"), (89.999, "1 min"), (90, "2 min"),
+            (3599, "1h"), (3600, "1h"), (3630, "1h 1m")
+        ]
+        for (seconds, expected) in cases {
+            #expect(WorkoutDurationFormatting.sessionDuration(seconds) == expected)
+        }
+    }
+
     @Test(arguments: [1e22, Double.greatestFiniteMagnitude, .infinity, .nan, 0, -60])
     func outOfRangeAndInvalidDurationsReturnMissingDisplayWithoutTrapping(seconds: TimeInterval) {
         #expect(WorkoutDurationFormatting.sessionDuration(seconds) == nil)

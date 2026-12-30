@@ -150,6 +150,9 @@ extension RootTabView {
             return
         }
         planManager.markDayCompleted(for: workout)
+        // Summary and Log describe the same successfully saved snapshot.
+        summaryData?.duration = workout.duration ?? 0
+        summaryData?.volume = workout.completedVolumeKilograms
         activeWorkoutId = nil
         sessionStorageError = nil
         showActiveSession = false
