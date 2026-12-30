@@ -9,7 +9,7 @@ create or replace function public.credit_workouts(
 language plpgsql security invoker set search_path = ''
 as $$
 declare
-    owned integer;
+    owned uuid[];
     added integer;
     result integer;
 begin
@@ -17,18 +17,24 @@ begin
         raise exception 'Account mismatch' using errcode = '42501';
     end if;
 
-    -- Lock in a consistent order and reject the entire batch if any row is
-    -- missing or belongs to another account. RLS remains active.
-    perform id from public.workouts
-        where user_id = p_user_id and id = any(p_workout_ids)
-        order by id for update;
-    get diagnostics owned = row_count;
-    if owned = 0 or owned <> cardinality(p_workout_ids) then
+    if coalesce(cardinality(p_workout_ids), 0) = 0 then
         raise exception 'Invalid workout batch' using errcode = '22023';
     end if;
 
+    -- An acknowledged upload can be deleted before its credit is retried.
+    -- Resolve the batch here under RLS, independent of partial client history.
+    select array(
+        select id from public.workouts
+        where user_id = p_user_id and id = any(p_workout_ids)
+        order by id for update
+    ) into owned;
+    if cardinality(owned) = 0 then
+        select total_workouts into result from public.user_profiles where user_id = p_user_id;
+        return coalesce(result, 0);
+    end if;
+
     update public.workouts set profile_credited = true
-        where user_id = p_user_id and id = any(p_workout_ids) and not profile_credited;
+        where user_id = p_user_id and id = any(owned) and not profile_credited;
     get diagnostics added = row_count;
 
     insert into public.user_profiles as existing

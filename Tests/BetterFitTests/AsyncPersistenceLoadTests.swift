@@ -7,6 +7,40 @@ import Testing
 
 extension AsyncPersistenceLoadTests {
     @Test(arguments: [true, false])
+    func deletedUploadCannotBlockLaterCredit(reconnectBeforeFinish: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let file = try #require(store.progressFile)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        let app = try await launch(store)
+        let deleted = remoteWorkout()
+        let retained = remoteWorkout()
+        store.failure = "profileWrite"
+        _ = try await finish(deleted, app: app, store: store)
+        try await store.deleteWorkout(deleted.id)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        if reconnectBeforeFinish { store.failure = nil }
+        _ = try await finish(retained, app: app, store: store)
+        #expect(store.profile.totalWorkouts == (reconnectBeforeFinish ? 41 : 40))
+        #expect(FileManager.default.fileExists(atPath: file.path) == !reconnectBeforeFinish)
+
+        store.failure = nil
+        for _ in 0..<2 {
+            let restored = try await launch(store)
+            #expect(restored.getWorkoutHistory().map(\.id) == [retained.id])
+            #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    @Test(arguments: [true, false])
     func equalCloudTotalsRequireDistinctWorkoutAcknowledgements(lostReply: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -345,7 +379,9 @@ struct AsyncPersistenceLoadTests {
         func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
             lock.withLock { workouts }
         }
-        func deleteWorkout(_ workoutId: UUID) async throws {}
+        func deleteWorkout(_ workoutId: UUID) async throws {
+            lock.withLock { workouts.removeAll { $0.id == workoutId } }
+        }
         func saveTemplate(_ template: WorkoutTemplate) async throws {}
         func getTemplates() async throws -> [WorkoutTemplate] { [] }
         func deleteTemplate(_ templateId: UUID) async throws {}
@@ -355,9 +391,11 @@ struct AsyncPersistenceLoadTests {
         func deletePlan(_ planId: UUID) async throws {}
         func creditWorkouts(_ ids: Set<UUID>, profile: UserProfile) async throws -> Int {
             if failure == "profileWrite" { throw StubError.profileReadFailed }
+            let owned = lock.withLock { ids.intersection(workouts.map(\.id)) }
+            guard !owned.isEmpty else { return self.profile.totalWorkouts }
             var updated = profile
-            updated.totalWorkouts = self.profile.totalWorkouts + ids.subtracting(creditedIDs).count
-            creditedIDs.formUnion(ids)
+            updated.totalWorkouts = self.profile.totalWorkouts + owned.subtracting(creditedIDs).count
+            creditedIDs.formUnion(owned)
             try await saveUserProfile(updated)
             return updated.totalWorkouts
         }
