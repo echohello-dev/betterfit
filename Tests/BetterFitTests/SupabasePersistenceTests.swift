@@ -62,6 +62,8 @@ final class SupabasePersistenceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let stub = SupabaseStub()
         let guest = LocalPersistenceService(userDefaults: defaults)
+        let guestWorkout = Workout(name: "Guest only", duration: 90, isCompleted: true)
+        try await guest.saveWorkout(guestWorkout)
         let first = try await service(stub, alice)
         let second = try await service(stub, bob)
         struct Fixture {
@@ -84,6 +86,9 @@ final class SupabasePersistenceTests: XCTestCase {
             try await fixture.store.saveStreakData(currentStreak: 1, longestStreak: fixture.best, lastWorkoutDate: Date())
             let app = BetterFit(persistenceService: fixture.store)
             await app.restoreTrainingPlan(from: defaults, scope: fixture.scope)
+            let expectedIDs = fixture.scope == .guest ? [guestWorkout.id] : []
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), expectedIDs)
+            XCTAssertTrue(stub.rows("workouts").isEmpty)
             planIDs.append(try XCTUnwrap(app.planManager.getActivePlan()?.id))
             XCTAssertEqual(app.bodyMapManager.getRecoveryStatus(for: .chest), fixture.status)
             XCTAssertEqual(app.socialManager.getLongestStreak(), fixture.best)
@@ -91,6 +96,8 @@ final class SupabasePersistenceTests: XCTestCase {
         XCTAssertEqual(Set(planIDs).count, 3)
         let returned = BetterFit(persistenceService: guest)
         await returned.restoreTrainingPlan(from: defaults, scope: .guest)
+        XCTAssertEqual(returned.getWorkoutHistory().map(\.id), [guestWorkout.id])
+        XCTAssertTrue(stub.rows("workouts").isEmpty)
         XCTAssertEqual(returned.planManager.getActivePlan()?.id, planIDs[0])
         XCTAssertEqual(returned.bodyMapManager.getRecoveryStatus(for: .chest), .fatigued)
         XCTAssertEqual(returned.socialManager.getLongestStreak(), 3)

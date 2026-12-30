@@ -456,10 +456,22 @@ struct AsyncPersistenceLoadTests {
             guard hasProfile else { throw StubError.profileReadFailed }
             return profile
         }
+        let snapshotStarted = AsyncStream<Void>.makeStream()
+        let resumeSnapshot = AsyncStream<Void>.makeStream()
+        var delaySnapshot = false
+        var recovery: BodyMapRecovery?
         func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {
+            lock.withLock { self.recovery = recovery }
             writes.continuation.yield(("recovery", 1))
         }
-        func getBodyMapRecovery() async throws -> BodyMapRecovery? { nil }
+        func getBodyMapRecovery() async throws -> BodyMapRecovery? {
+            let snapshot = lock.withLock { recovery }
+            if delaySnapshot {
+                snapshotStarted.continuation.yield(())
+                _ = await resumeSnapshot.stream.first { true }
+            }
+            return snapshot
+        }
         func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {
             if failure == "streakWrite" { throw StubError.streakReadFailed }
             progressWrites += 1
@@ -561,5 +573,52 @@ extension AsyncPersistenceLoadTests {
         #expect(WeeklyTargetsSummary(workouts: history).workoutsDone == 1)
         #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
         #expect(store.progressWrites == 2)
+    }
+}
+
+extension AsyncPersistenceLoadTests {
+    @MainActor
+    @Test func delayedRecoveryIncludesBothFinishesOnceAfterRestart() async throws {
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        var saved = BodyMapRecovery()
+        saved.regions[.shoulders] = .slightlyFatigued
+        store.recovery = saved
+        store.delaySnapshot = true
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.snapshotStarted.continuation.finish()
+            store.resumeSnapshot.continuation.finish()
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+        func logged(_ group: MuscleGroup) -> Workout {
+            let exercise = Exercise(name: "Synthetic", equipmentRequired: .dumbbell, muscleGroups: [group])
+            let set = ExerciseSet(reps: 8, weight: 10, isCompleted: true)
+            return Workout(name: "Synthetic", exercises: [WorkoutExercise(exercise: exercise, sets: [set])],
+                           isCompleted: true, tracksSets: true)
+        }
+        let app = BetterFit(persistenceService: store)
+        let started = await store.snapshotStarted.stream.first { true }
+        try #require(started != nil)
+        let first = logged(.chest)
+        let second = logged(.back)
+        #expect(app.completeWorkout(first, saveToHealthKit: false))
+        store.resumeSnapshot.continuation.yield(())
+        await app.initialLoad?.value
+        store.delaySnapshot = false
+        let write = await store.writes.stream.first { $0.0 == "recovery" }
+        try #require(write != nil)
+        #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)
+        _ = try await finish(second, app: app, store: store)
+        let next = BetterFit(persistenceService: store)
+        await next.initialLoad?.value
+        for instance in [app, next] {
+            let history = instance.getWorkoutHistory()
+            #expect(history.count == 2)
+            #expect(Set(history.map(\.id)) == [first.id, second.id])
+            #expect(instance.bodyMapManager.getRecoveryStatus(for: .shoulders) == .slightlyFatigued)
+            #expect(instance.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)
+            #expect(instance.bodyMapManager.getRecoveryStatus(for: .back) == .fatigued)
+        }
     }
 }
