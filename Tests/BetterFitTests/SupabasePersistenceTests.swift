@@ -636,3 +636,182 @@ extension SupabasePersistenceTests {
         }
     }
 }
+
+extension SupabasePersistenceTests {
+    func testCreditSkipsMissingAndForeignIDsWithoutChangingUnmatchedProfiles() async throws {
+        let stub = SupabaseStub()
+        let owner = try await service(stub, alice)
+        let other = try await service(stub, bob)
+        let foreign = Workout(name: "Other", isCompleted: true)
+        try await other.saveWorkout(foreign)
+        let profile = UserProfile(username: "Synthetic", totalWorkouts: 40)
+        let unmatched: Set<UUID> = [foreign.id, UUID()]
+        let absent = try await owner.creditWorkouts(unmatched, pending: [], profile: profile)
+        XCTAssertEqual(absent, 0)
+        XCTAssertTrue(stub.rows("user_profiles").isEmpty)
+        try await owner.saveUserProfile(profile)
+        var changed = profile
+        changed.currentStreak = 5
+        let unchanged = try await owner.creditWorkouts(unmatched, pending: [], profile: changed)
+        XCTAssertEqual(unchanged, 40)
+        let stored = try await owner.getUserProfile()
+        XCTAssertEqual(stored?.currentStreak, profile.currentStreak)
+        let valid = Workout(name: "Owned", isCompleted: true)
+        try await owner.saveWorkout(valid)
+        let total = try await owner.creditWorkouts(unmatched.union([valid.id]), pending: [], profile: profile)
+        XCTAssertEqual(total, 41)
+        let otherTotal = try await other.creditWorkouts([foreign.id], pending: [], profile: UserProfile(username: "Other"))
+        XCTAssertEqual(otherTotal, 1)
+    }
+
+    func testDeletedPendingIDDoesNotBlockNextCredit() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 40))
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        let old = Workout(name: "Deleted", isCompleted: true)
+        stub.fail("credit_workouts")
+        for workout in [old, Workout(name: "Valid", isCompleted: true)] {
+            let before = stub.finishedWrites
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if stub.finishedWrites > before { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertGreaterThan(stub.finishedWrites, before)
+            if workout.id == old.id {
+                try await cloud.deleteWorkout(old.id)
+                stub.recover()
+            }
+        }
+        XCTAssertEqual(stub.rows("workouts").count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+        for _ in 0..<2 {
+            let relaunched = BetterFit(persistenceService: try await service(stub, alice))
+            await relaunched.initialLoad?.value
+            XCTAssertEqual(relaunched.socialManager.getUserProfile().totalWorkouts, 41)
+        }
+    }
+}
+
+// MARK: - Legacy upgrade
+
+extension SupabasePersistenceTests {
+    // Model the migration marker on a completed non-set row from the legacy client.
+    private func seedLegacyProfile(_ stub: SupabaseStub) -> Workout {
+        let workout = Workout(name: "Legacy", duration: 90, isCompleted: true)
+        stub.insert(["id": workout.id.uuidString, "user_id": alice.uuidString, "name": workout.name,
+                     "date": ISO8601DateFormatter().string(from: workout.date), "duration": 90,
+                     "exercises": [], "is_completed": true, "profile_credited": NSNull()], into: "workouts")
+        stub.insert(["id": UUID().uuidString, "user_id": alice.uuidString, "username": "User",
+                     "total_workouts": 40, "active_challenges": [], "longest_streak": 8,
+                     "current_streak": 1], into: "user_profiles")
+        return workout
+    }
+
+    func testLegacyRetryAfterHydrationDoesNotRecredit() async throws {
+        try await verifyLegacyRetry(historyUnavailable: false)
+    }
+
+    func testLegacyRetryAfterFailedHistoryDoesNotRecredit() async throws {
+        try await verifyLegacyRetry(historyUnavailable: true)
+    }
+
+    private func verifyLegacyRetry(historyUnavailable: Bool) async throws {
+        let stub = SupabaseStub()
+        let historical = seedLegacyProfile(stub)
+        let cloud = try await service(stub, alice)
+        if historyUnavailable { stub.fail("workouts") }
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        XCTAssertEqual(app.getWorkoutHistory().count, historyUnavailable ? 0 : 1)
+        XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 40)
+        stub.recover()
+        let fresh = Workout(name: "New", duration: 90, isCompleted: true)
+        for workout in [historical, fresh] {
+            let before = stub.finishedWrites
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if stub.finishedWrites > before { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertGreaterThan(stub.finishedWrites, before)
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+            let stored = try await cloud.getUserProfile()
+            XCTAssertEqual(stored?.totalWorkouts, workout.id == historical.id ? 40 : 41)
+            let old = stub.rows("workouts").first { $0["id"] as? String == historical.id.uuidString }
+            XCTAssertTrue(old?["profile_credited"] is NSNull)
+        }
+        for _ in 0..<2 {
+            let restored = BetterFit(persistenceService: try await service(stub, alice))
+            await restored.initialLoad?.value
+            XCTAssertEqual(Set(restored.getWorkoutHistory().map(\.id)), [historical.id, fresh.id])
+            XCTAssertEqual(restored.socialManager.getUserProfile().totalWorkouts, 41)
+        }
+    }
+
+    func testLegacyCreditDoesNotSuppressLocallyPendingWorkout() async throws {
+        let stub = SupabaseStub()
+        let historical = seedLegacyProfile(stub)
+        let cloud = try await service(stub, alice)
+        let pending = Workout(name: "Pending", duration: 90, isCompleted: true)
+        try cloud.stage(pending)
+        var journal = WorkoutProgressJournal(store: cloud)
+        journal.record(pending)
+        for _ in 0..<2 {
+            let restored = BetterFit(persistenceService: try await service(stub, alice))
+            await restored.initialLoad?.value
+            XCTAssertEqual(Set(restored.getWorkoutHistory().map(\.id)), [historical.id, pending.id])
+            XCTAssertEqual(restored.socialManager.getUserProfile().totalWorkouts, 41)
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+        }
+    }
+
+    func testOnlyProvenLegacyPendingCreditClaimsUnknownRow() async throws {
+        try await verifyMixedLegacyHistory(targetTotal: nil)
+    }
+
+    func testAttemptedLegacyCreditRetainsAmbiguousEvidence() async throws {
+        try await verifyMixedLegacyHistory(targetTotal: 41)
+    }
+
+    private func verifyMixedLegacyHistory(targetTotal: Int?) async throws {
+        // Pre-RPC candidate journal. Neither shipped beta wrote this file.
+        struct LegacyEntry: Encodable {
+            let date: Date
+            var needsProfile = true
+            var needsStreak = false
+            var uploaded = true
+            let targetTotal: Int?
+        }
+        let stub = SupabaseStub()
+        let counted = seedLegacyProfile(stub)
+        let pending = UUID()
+        var row = try XCTUnwrap(stub.rows("workouts").first)
+        row["id"] = pending.uuidString
+        stub.insert(row, into: "workouts")
+        let cloud = try await service(stub, alice)
+        let file = try XCTUnwrap(cloud.progressFile)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entry = LegacyEntry(date: counted.date, targetTotal: targetTotal)
+        try JSONEncoder().encode([pending: entry]).write(to: file, options: .atomic)
+        for _ in 0..<2 {
+            let restored = BetterFit(persistenceService: try await service(stub, alice))
+            await restored.initialLoad?.value
+            XCTAssertEqual(Set(restored.getWorkoutHistory().map(\.id)), [counted.id, pending])
+            let stored = try await cloud.getUserProfile()
+            XCTAssertEqual(stored?.totalWorkouts, targetTotal == nil ? 41 : 40)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), targetTotal != nil)
+            let rows = stub.rows("workouts")
+            let historical = rows.first { $0["id"] as? String == counted.id.uuidString }
+            XCTAssertTrue(historical?["profile_credited"] is NSNull)
+            let candidate = rows.first { $0["id"] as? String == pending.uuidString }
+            if targetTotal == nil {
+                XCTAssertEqual(candidate?["profile_credited"] as? Bool, true)
+            } else {
+                XCTAssertTrue(candidate?["profile_credited"] is NSNull)
+            }
+        }
+    }
+}
