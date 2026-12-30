@@ -217,6 +217,122 @@ struct TrainingPlanRestoreTests {
         #expect(try await accountBStorage.getPlans().map(\.id) == [planB.id])
         #expect(try await accountAStorage.getPlans().map(\.id) == [existingAPlan.id])
     }
+
+    @Test("Account cycle guest -> A -> B -> guest stays isolated with no writes on absent scoped setup")
+    @MainActor
+    func guestAccountABGuestCycleStaysIsolated() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Guest completes onboarding
+        TrainingSetupPreferences(goal: .strength).save(to: defaults, scope: .guest)
+        let guestFirst = await launch(defaults)
+        let guestPlanID = try #require(guestFirst.planManager.getActivePlan()?.id)
+
+        // 2. Switch to Account A (no local setup, unordered saved plans in cloud)
+        let accountAID = UUID()
+        let olderPlan = TrainingSetupPreferences(goal: .generalFitness)
+            .makeTrainingPlan(createdDate: Date(timeIntervalSince1970: 1_700_000_000))
+        let newerPlan = TrainingSetupPreferences(goal: .endurance)
+            .makeTrainingPlan(createdDate: Date(timeIntervalSince1970: 1_700_100_000))
+        let accountAStorage = RecordingPlanPersistenceService(plans: [newerPlan, olderPlan])
+        let accountA = BetterFit(persistenceService: accountAStorage)
+        await accountA.restoreTrainingPlan(from: defaults, scope: .account(accountAID))
+
+        #expect(accountA.planManager.getActivePlan()?.id == newerPlan.id)
+        #expect(accountAStorage.savePlanCallCount == 0)
+        #expect(TrainingSetupPreferences.load(from: defaults, scope: .account(accountAID)) == nil)
+
+        // 3. Switch to Account B (no local setup, empty cloud) -> no writes, nil active plan
+        let accountBID = UUID()
+        let accountBStorage = RecordingPlanPersistenceService(plans: [])
+        let accountB = BetterFit(persistenceService: accountBStorage)
+        await accountB.restoreTrainingPlan(from: defaults, scope: .account(accountBID))
+
+        #expect(accountB.planManager.getActivePlan() == nil)
+        #expect(accountBStorage.savePlanCallCount == 0)
+        #expect(TrainingSetupPreferences.load(from: defaults, scope: .account(accountBID)) == nil)
+
+        // 4. Sign back out to Guest -> original guest setup and plan remain intact
+        let guestAgain = await launch(defaults)
+        #expect(guestAgain.planManager.getActivePlan()?.id == guestPlanID)
+        #expect(try await guestAgain.persistenceService.getPlans().map(\.id) == [guestPlanID])
+    }
+
+    @Test("Stale instance after await does not activate or write plans")
+    @MainActor
+    func staleInstanceAbortsAfterAwait() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let accountID = UUID()
+        TrainingSetupPreferences(goal: .strength).save(to: defaults, scope: .account(accountID))
+
+        let storage = RecordingPlanPersistenceService(plans: [])
+        let staleInstance = BetterFit(persistenceService: storage)
+        await staleInstance.restoreTrainingPlan(
+            from: defaults,
+            scope: .account(accountID),
+            shouldApply: { false }
+        )
+
+        #expect(staleInstance.planManager.getActivePlan() == nil)
+        #expect(storage.savePlanCallCount == 0)
+        #expect(TrainingSetupPreferences.load(from: defaults, scope: .account(accountID))?.planID == nil)
+    }
+
+    @Test("Unordered saved plans resolve deterministically by createdDate then ID tie-break")
+    @MainActor
+    func unorderedPlansResolveDeterministically() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let sameDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let plan1 = TrainingSetupPreferences(goal: .strength).makeTrainingPlan(createdDate: sameDate)
+        let plan2 = TrainingSetupPreferences(goal: .strength).makeTrainingPlan(createdDate: sameDate)
+        let expectedID = max(plan1.id.uuidString, plan2.id.uuidString)
+
+        let forward = BetterFit(persistenceService: RecordingPlanPersistenceService(plans: [plan1, plan2]))
+        await forward.restoreTrainingPlan(from: defaults, scope: .account(UUID()))
+
+        let reversed = BetterFit(persistenceService: RecordingPlanPersistenceService(plans: [plan2, plan1]))
+        await reversed.restoreTrainingPlan(from: defaults, scope: .account(UUID()))
+
+        #expect(forward.planManager.getActivePlan()?.id.uuidString == expectedID)
+        #expect(reversed.planManager.getActivePlan()?.id.uuidString == expectedID)
+    }
+}
+
+private final class RecordingPlanPersistenceService: PersistenceProtocol {
+    private var plans: [TrainingPlan]
+    private(set) var savePlanCallCount = 0
+
+    init(plans: [TrainingPlan]) {
+        self.plans = plans
+    }
+
+    func saveWorkout(_ workout: Workout) async throws {}
+    func getWorkouts() async throws -> [Workout] { [] }
+    func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] { [] }
+    func deleteWorkout(_ workoutId: UUID) async throws {}
+    func saveTemplate(_ template: WorkoutTemplate) async throws {}
+    func getTemplates() async throws -> [WorkoutTemplate] { [] }
+    func deleteTemplate(_ templateId: UUID) async throws {}
+    func savePlan(_ plan: TrainingPlan) async throws {
+        savePlanCallCount += 1
+        plans.removeAll { $0.id == plan.id }
+        plans.append(plan)
+    }
+    func getActivePlan() async throws -> TrainingPlan? { plans.first }
+    func getPlans() async throws -> [TrainingPlan] { plans }
+    func deletePlan(_ planId: UUID) async throws { plans.removeAll { $0.id == planId } }
+    func saveUserProfile(_ profile: UserProfile) async throws {}
+    func getUserProfile() async throws -> UserProfile? { nil }
+    func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {}
+    func getBodyMapRecovery() async throws -> BodyMapRecovery? { nil }
+    func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {}
+    func getStreakData() async throws -> (currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) {
+        (0, 0, nil)
+    }
+    func clearAllData() async throws { plans.removeAll() }
 }
 
 private final class FailingPlanPersistenceService: PersistenceProtocol {
