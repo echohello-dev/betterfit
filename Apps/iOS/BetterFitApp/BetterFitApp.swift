@@ -153,6 +153,12 @@ struct BetterFitApp: App {
     private func initializeBetterFit(persistenceService: PersistenceProtocol) {
         let instance = BetterFit(persistenceService: persistenceService)
         instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
+        if let setup = TrainingSetup.load(from: setupDefaults),
+           instance.planManager.getActivePlan() == nil {
+            let plan = setup.makeTrainingPlan(createdDate: setup.startDate ?? .now)
+            instance.planManager.addPlan(plan)
+            instance.planManager.setActivePlan(plan.id)
+        }
         betterFit = instance
     }
 
@@ -227,9 +233,20 @@ struct BetterFitApp: App {
             var profiles = gymStore.load()
             let activeID = profiles.active.id
             profiles.rename(activeID, to: gym.name)
-            profiles.setEquipment(gym.equipment, for: activeID)
+            profiles.setEquipment(
+                TrainingSetupPreferences.sanitizedEquipment(gym.equipment),
+                for: activeID
+            )
             gymStore.save(profiles)
             betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
+        }
+        if let betterFit {
+            let plan = savedSetup.makeTrainingPlan(createdDate: savedSetup.startDate ?? .now)
+            betterFit.planManager.addPlan(plan)
+            betterFit.planManager.setActivePlan(plan.id)
+            Task {
+                try? await betterFit.persistenceService.savePlan(plan)
+            }
         }
         hasCompletedOnboarding = true
     }
