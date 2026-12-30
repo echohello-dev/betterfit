@@ -4,12 +4,21 @@ import Supabase
 
 /// Supabase persistence service using PostgreSQL
 /// Used for authenticated users (cloud sync)
-public final class SupabasePersistenceService: PersistenceProtocol {
+public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+    var progressAccountID: UUID? { accountID }
+    let progressRoot: URL?
     private let client: SupabaseClient
     private let accountID: UUID?
     private let pendingDirectory: URL?
     private static let fileLock = NSLock()
-    private let decoder = JSONDecoder()
+    private let decoder = SupabasePersistenceService.makeDecoder()
+
+    private static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
+        return decoder
+    }
 
     // MARK: - Table Names
 
@@ -28,11 +37,10 @@ public final class SupabasePersistenceService: PersistenceProtocol {
                 storageRoot: URL? = nil) {
         self.accountID = accountID ?? supabaseClient.auth.currentUser?.id
         let root = storageRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        progressRoot = root
         pendingDirectory = self.accountID.flatMap { id in
             root?.appendingPathComponent("BetterFit/Pending/\(id)")
         }
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
         self.client = supabaseClient
     }
 
@@ -61,7 +69,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     // MARK: - Workouts
 
     /// Wrapper to include user_id when saving workouts
-    private struct WorkoutRecord: Encodable {
+    struct WorkoutRecord: Encodable {
         let id: UUID
         let userId: UUID
         let name: String
@@ -70,6 +78,19 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         let duration: TimeInterval?
         let isCompleted: Bool
         let templateId: UUID?
+        let tracksSets: Bool?
+
+        init(_ workout: Workout, userId: UUID) {
+            id = workout.id
+            self.userId = userId
+            name = workout.name
+            exercises = workout.exercises
+            date = workout.date
+            duration = workout.duration
+            isCompleted = workout.isCompleted
+            templateId = workout.templateId
+            tracksSets = workout.tracksSets
+        }
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -80,6 +101,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             case duration
             case isCompleted = "is_completed"
             case templateId = "template_id"
+            case tracksSets = "tracks_sets"
         }
     }
 
@@ -90,33 +112,12 @@ public final class SupabasePersistenceService: PersistenceProtocol {
 
     func upload(_ workout: Workout) async throws {
         let userId = try getCurrentUserId()
-        let record = WorkoutRecord(
-            id: workout.id,
-            userId: userId,
-            name: workout.name,
-            exercises: workout.exercises,
-            date: workout.date,
-            duration: workout.duration,
-            isCompleted: workout.isCompleted,
-            templateId: workout.templateId
-        )
+        let record = WorkoutRecord(workout, userId: userId)
         try await client
             .from(Tables.workouts)
             .upsert(record)
             .execute()
-        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
-            try Self.fileLock.withLock {
-                guard FileManager.default.fileExists(atPath: file.path) else { return }
-                let stored = try readPending(file)
-                guard stored.workout == workout else { return }
-                if workout.isCompleted, let scope = stored.draftScope, let marker = markerURL(scope) {
-                    // Pending data protects the handoff until this tiny marker is
-                    // durable. No uploaded workout payload is retained.
-                    try JSONEncoder().encode(workout.id).write(to: marker, options: .atomic)
-                }
-                try FileManager.default.removeItem(at: file)
-            }
-        }
+        try finishPendingUpload(workout)
     }
 
     private struct HistoryRow: Decodable {
@@ -127,6 +128,10 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         }
     }
 
+    static func decodeWorkouts(_ data: Data) throws -> [Workout] {
+        return try makeDecoder().decode([HistoryRow].self, from: data).compactMap(\.workout)
+    }
+
     public func getWorkouts() async throws -> [Workout] {
         let data = try await client
             .from(Tables.workouts)
@@ -135,8 +140,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             .order("date", ascending: false)
             .execute()
             .data
-        let response = try decoder.decode([HistoryRow].self, from: data)
-        return response.compactMap(\.workout)
+        return try Self.decodeWorkouts(data)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
@@ -152,8 +156,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             .order("date", ascending: false)
             .execute()
             .data
-        let response = try decoder.decode([HistoryRow].self, from: data)
-        return response.compactMap(\.workout)
+        return try Self.decodeWorkouts(data)
     }
 
     public func deleteWorkout(_ workoutId: UUID) async throws {
@@ -486,6 +489,9 @@ extension SupabasePersistenceService {
         if let pendingDirectory, FileManager.default.fileExists(atPath: pendingDirectory.path) {
             try FileManager.default.removeItem(at: pendingDirectory)
         }
+        if let progressFile, FileManager.default.fileExists(atPath: progressFile.path) {
+            try FileManager.default.removeItem(at: progressFile)
+        }
         for table in [Tables.workouts, Tables.templates, Tables.plans, Tables.userProfiles,
                       Tables.bodyMapRecovery, Tables.streaks] {
             try await client.from(table).delete().eq("user_id", value: user.uuidString).execute()
@@ -496,6 +502,22 @@ extension SupabasePersistenceService {
 // MARK: - Pending uploads
 
 extension SupabasePersistenceService {
+    private func finishPendingUpload(_ workout: Workout) throws {
+        if let file = pendingDirectory?.appendingPathComponent(workout.id.uuidString) {
+            try Self.fileLock.withLock {
+                guard FileManager.default.fileExists(atPath: file.path) else { return }
+                let stored = try readPending(file)
+                guard stored.workout == workout else { return }
+                if workout.isCompleted, let scope = stored.draftScope, let marker = markerURL(scope) {
+                    // Pending data protects the handoff until this tiny marker is
+                    // durable. No uploaded workout payload is retained.
+                    try JSONEncoder().encode(workout.id).write(to: marker, options: .atomic)
+                }
+                try FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     /// Validate durable local evidence before allowing an offline draft resume.
     public func locallyCompletedWorkoutIDs(for userID: UUID, draftScope: String) throws -> Set<UUID> {
         guard try getCurrentUserId() == userID else { throw PersistenceError.notAuthenticated }
@@ -570,5 +592,39 @@ extension SupabasePersistenceService {
         return Self.fileLock.withLock {
             return ((try? pendingFiles()) ?? []).compactMap { try? readPending($0).workout }
         }
+    }
+}
+
+// MARK: - Workout credit
+
+extension SupabasePersistenceService {
+    func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int {
+        struct Credit: Encodable, Sendable {
+            let user: UUID
+            let workouts: [UUID]
+            let pending: [UUID]
+            let profileID: UUID
+            let username: String
+            let current: Int
+            let longest: Int
+
+            enum CodingKeys: String, CodingKey {
+                case user = "p_user_id"
+                case workouts = "p_workout_ids"
+                case pending = "p_pending_ids"
+                case profileID = "p_profile_id"
+                case username = "p_username"
+                case current = "p_current_streak"
+                case longest = "p_longest_streak"
+            }
+        }
+
+        let credit = Credit(
+            user: try getCurrentUserId(), workouts: Array(ids), pending: Array(pending),
+            profileID: profile.id,
+            username: profile.username == "User" ? "User-\(profile.id)" : profile.username,
+            current: profile.currentStreak, longest: profile.longestStreak
+        )
+        return try await client.rpc("credit_workouts", params: credit).execute().value
     }
 }

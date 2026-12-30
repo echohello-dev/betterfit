@@ -236,6 +236,43 @@ struct WorkoutCompletedMetricsTests {
         #expect(try storedNames() == ["From another version"])
     }
 
+    @Test func repeatedFinishAcrossLocalRelaunchCreditsOnlyDistinctWorkoutIDs() throws {
+        let suite = "betterfit.tests.repeat.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func launch() -> BetterFit {
+            BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        }
+
+        let logged = ExerciseSet(reps: 13, weight: 22.5, isCompleted: true)
+        let exercises = [WorkoutExercise(exercise: bench, sets: [logged])]
+        let now = Date()
+        let first = Workout(name: "Push", exercises: exercises, date: now, duration: 90, isCompleted: true)
+        let second = Workout(name: "Push", exercises: exercises, date: now, duration: 90, isCompleted: true)
+
+        func verify(_ app: BetterFit, ids: Set<UUID>) {
+            let history = app.getWorkoutHistory()
+            #expect(history.count == ids.count)
+            #expect(Set(history.map(\.id)) == ids)
+            #expect(WorkoutHistorySummary(workouts: history, now: now).weekCount == ids.count)
+            #expect(history.totalCompletedVolumeKilograms == 292.5 * Double(ids.count))
+            #expect(app.socialManager.getUserProfile().totalWorkouts == ids.count)
+            #expect(app.socialManager.getCurrentStreak() == 1)
+            #expect(app.socialManager.getLongestStreak() == 1)
+        }
+
+        let app = launch()
+        app.completeWorkout(first, saveToHealthKit: false)
+        app.completeWorkout(first, saveToHealthKit: false)
+        verify(app, ids: [first.id])
+        let restored = launch()
+        verify(restored, ids: [first.id])
+        restored.completeWorkout(first, saveToHealthKit: false)
+        verify(restored, ids: [first.id])
+        restored.completeWorkout(second, saveToHealthKit: false)
+        verify(launch(), ids: [first.id, second.id])
+    }
+
     @Test func completedPartialWorkoutAndStreakSurviveImmediateRelaunch() throws {
         let suiteName = "betterfit.tests.relaunch.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -316,24 +353,28 @@ struct WorkoutCompletedMetricsTests {
             streak: (currentStreak: 3, longestStreak: 7, lastWorkoutDate: savedWorkout.date)
         )
 
-        let notificationReceived = AsyncStream<ObjectIdentifier> { continuation in
-            let token = NotificationCenter.default.addObserver(
-                forName: BetterFit.historyDidChangeNotification,
-                object: nil,
-                queue: .main
-            ) { notification in
-                guard let source = notification.object as? BetterFit else { return }
-                continuation.yield(ObjectIdentifier(source))
-            }
-            continuation.onTermination = { _ in
-                NotificationCenter.default.removeObserver(token)
-            }
+        let (notifications, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
+        let token = NotificationCenter.default.addObserver(
+            forName: BetterFit.historyDidChangeNotification,
+            object: nil,
+            queue: nil
+        ) { notification in
+            guard let source = notification.object as? BetterFit else { return }
+            continuation.yield(ObjectIdentifier(source))
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            continuation.finish()
+        }
+        defer {
+            timeout.cancel()
+            NotificationCenter.default.removeObserver(token)
+            continuation.finish()
         }
 
         let betterFit = BetterFit(persistenceService: persistence)
-        for await source in notificationReceived where source == ObjectIdentifier(betterFit) {
-            break
-        }
+        let received = await notifications.first { $0 == ObjectIdentifier(betterFit) }
+        try #require(received != nil, "Timed out waiting for this instance to restore history")
 
         #expect(betterFit.getWorkoutHistory().map(\.id) == [savedWorkout.id])
         #expect(betterFit.socialManager.getCurrentStreak() == 3)
