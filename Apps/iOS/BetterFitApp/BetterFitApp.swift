@@ -126,13 +126,13 @@ struct BetterFitApp: App {
                     }
                 }
             }
-            .onChange(of: authService.isAuthenticated) { _, isAuthenticated in
-                guard isAuthenticated, config.isSupabaseConfigured else { return }
-                showSignIn = false
-                Task {
-                    await migrateGuestDataIfNeeded()
-                    guard authService.isAuthenticated else { return }
+            .onChange(of: authService.user?.id) { _, accountID in
+                guard config.isSupabaseConfigured, !isDemoMode else { return }
+                if accountID != nil {
+                    showSignIn = false
                     initializeBetterFitWithSupabasePersistence()
+                } else {
+                    initializeBetterFitWithLocalPersistence()
                 }
             }
         }
@@ -160,66 +160,6 @@ struct BetterFitApp: App {
             instance.planManager.setActivePlan(plan.id)
         }
         betterFit = instance
-    }
-
-    // MARK: - Data Migration
-
-    private func migrateGuestDataIfNeeded() async {
-        guard authService.isAuthenticated else { return }
-
-        // Get guest data
-        let localPersistence = LocalPersistenceService()
-
-        do {
-            // Check if there's any guest data to migrate
-            let workouts = try await localPersistence.getWorkouts()
-            guard !workouts.isEmpty else { return }
-
-            // Migrate to Supabase
-            let supabasePersistence = authService.makePersistenceService()
-
-            // Migrate workouts
-            for workout in workouts {
-                try await supabasePersistence.saveWorkout(workout)
-            }
-
-            // Migrate templates
-            let templates = try await localPersistence.getTemplates()
-            for template in templates {
-                try await supabasePersistence.saveTemplate(template)
-            }
-
-            // Migrate plans
-            let plans = try await localPersistence.getPlans()
-            for plan in plans {
-                try await supabasePersistence.savePlan(plan)
-            }
-
-            // Migrate user profile
-            if let profile = try await localPersistence.getUserProfile() {
-                try await supabasePersistence.saveUserProfile(profile)
-            }
-
-            // Migrate body map recovery
-            if let recovery = try await localPersistence.getBodyMapRecovery() {
-                try await supabasePersistence.saveBodyMapRecovery(recovery)
-            }
-
-            // Migrate streak data
-            let streakData = try await localPersistence.getStreakData()
-            try await supabasePersistence.saveStreakData(
-                currentStreak: streakData.currentStreak,
-                longestStreak: streakData.longestStreak,
-                lastWorkoutDate: streakData.lastWorkoutDate
-            )
-
-            // Don't clear guest data yet (keep as backup per ADR)
-            // try await localPersistence.clearAllData()
-
-            print("Successfully migrated guest data to Supabase")
-        } catch {
-            print("Failed to migrate guest data: \(error)")
-        }
     }
 
     // MARK: - Onboarding and account
@@ -254,8 +194,6 @@ struct BetterFitApp: App {
     private func signOut() {
         Task {
             try? await authService.signOut()
-            guard !authService.isAuthenticated else { return }
-            initializeBetterFitWithLocalPersistence()
         }
     }
 }

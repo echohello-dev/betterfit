@@ -37,7 +37,7 @@ extension RootTabView {
     // MARK: - Checkpointing
 
     func checkpointActiveSession() {
-        guard !isRestoringSession, !isFinishingSession,
+        guard !isRestoringSession,
               let store = draftStore, let workout = checkpointWorkout() else { return }
         do {
             try store.save(WorkoutDraft(
@@ -50,7 +50,7 @@ extension RootTabView {
         }
     }
 
-    private func checkpointWorkout() -> Workout? {
+    func checkpointWorkout() -> Workout? {
         guard var workout = betterFit.getActiveWorkout() else { return nil }
         for index in workout.exercises.indices {
             let exercise = workout.exercises[index]
@@ -72,7 +72,6 @@ extension RootTabView {
     func restoreActiveSession() async {
         if loadedDraftScope != draftScope {
             if loadedDraftScope != nil {
-                finishSessionTask?.cancel()
                 betterFit.cancelWorkout()
                 activeWorkoutId = nil
                 hasUnrestoredDraft = false
@@ -115,36 +114,6 @@ extension RootTabView {
             guard !Task.isCancelled, loadedDraftScope == scope else { return }
             hasUnrestoredDraft = true
             sessionStorageError = "Your unfinished workout could not be restored. Its saved progress has been kept."
-        }
-    }
-
-    // MARK: - Completion
-
-    func finishActiveSession() {
-        guard !isFinishingSession, var workout = checkpointWorkout() else { return }
-        checkpointActiveSession()
-        workout.isCompleted = true
-        workout.duration = Date.now.timeIntervalSince(workout.date)
-        let store = draftStore
-        let scope = draftScope
-        isFinishingSession = true
-        finishSessionTask = Task { @MainActor in
-            defer { isFinishingSession = false }
-            do {
-                guard !Task.isCancelled else { return }
-                // Await the existing history API before removing the recovery
-                // checkpoint. This changes no history storage implementation.
-                try await betterFit.persistenceService.saveWorkout(workout)
-                guard !Task.isCancelled, loadedDraftScope == scope,
-                      betterFit.getActiveWorkout()?.id == workout.id else { return }
-                betterFit.completeWorkout(workout)
-                activeWorkoutId = nil
-                showActiveSession = false
-                NotificationCenter.default.post(name: .workoutCompleted, object: nil)
-                try store?.clear()
-            } catch {
-                sessionStorageError = "Your workout could not be fully saved. Please try again."
-            }
         }
     }
 }

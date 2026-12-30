@@ -316,14 +316,14 @@ struct WorkoutCompletedMetricsTests {
             streak: (currentStreak: 3, longestStreak: 7, lastWorkoutDate: savedWorkout.date)
         )
 
-        let notificationReceived = AsyncStream<Void> { continuation in
+        let notificationReceived = AsyncStream<ObjectIdentifier> { continuation in
             let token = NotificationCenter.default.addObserver(
                 forName: BetterFit.historyDidChangeNotification,
                 object: nil,
                 queue: .main
-            ) { _ in
-                continuation.yield(())
-                continuation.finish()
+            ) { notification in
+                guard let source = notification.object as? BetterFit else { return }
+                continuation.yield(ObjectIdentifier(source))
             }
             continuation.onTermination = { _ in
                 NotificationCenter.default.removeObserver(token)
@@ -331,8 +331,9 @@ struct WorkoutCompletedMetricsTests {
         }
 
         let betterFit = BetterFit(persistenceService: persistence)
-        var iterator = notificationReceived.makeAsyncIterator()
-        _ = await iterator.next()
+        for await source in notificationReceived where source == ObjectIdentifier(betterFit) {
+            break
+        }
 
         #expect(betterFit.getWorkoutHistory().map(\.id) == [savedWorkout.id])
         #expect(betterFit.socialManager.getCurrentStreak() == 3)

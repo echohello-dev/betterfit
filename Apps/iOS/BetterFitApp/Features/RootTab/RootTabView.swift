@@ -51,8 +51,6 @@ struct RootTabView: View {
     @State var isRestoringSession = false
     @State var hasUnrestoredDraft = false
     @State private var restoreAttempt = 0
-    @State var isFinishingSession = false
-    @State var finishSessionTask: Task<Void, Never>?
     @State var sessionStorageError: String?
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSearch = false
@@ -61,6 +59,8 @@ struct RootTabView: View {
     @State private var healthKitManager: HealthKitManager?
     @State private var planManager: WorkoutPlanManager
     @State private var summaryData: WorkoutSummaryData?
+    @State private var sessionSaveFailed = false
+    @State private var saveFailed = false
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
 
@@ -104,7 +104,7 @@ struct RootTabView: View {
 
     var body: some View {
         tabView
-            .disabled(isRestoringSession || isFinishingSession)
+            .disabled(isRestoringSession)
             .task(id: "\(draftScope ?? "disabled"):\(restoreAttempt)") {
                 let scope = draftScope
                 let openAfterRetry = restoreAttempt > 0 && loadedDraftScope == scope
@@ -114,7 +114,6 @@ struct RootTabView: View {
                     showActiveSession = true
                 }
             }
-            .onDisappear { finishSessionTask?.cancel() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { checkpointActiveSession() }
             }
@@ -143,12 +142,20 @@ struct RootTabView: View {
                     onCheckpoint: checkpointActiveSession
                 )
                 .toolbar(.hidden, for: .navigationBar)
+                .alert("Could not save workout", isPresented: $sessionSaveFailed) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Your session is still open. Please try saving again.")
+                }
             }
-            .disabled(isFinishingSession)
-            .interactiveDismissDisabled(isFinishingSession)
             .modifier(WorkoutProgressAlert(message: $sessionStorageError, enabled: true))
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .alert("Could not save workout", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your session is still open. Please try saving again.")
         }
         .sheet(isPresented: $showSummary, onDismiss: { summaryData = nil }) {
             if let summaryData {
@@ -262,7 +269,31 @@ struct RootTabView: View {
     }
 
     private func completeWorkout() {
-        finishActiveSession()
+        guard loadedDraftScope == draftScope, var workout = checkpointWorkout() else {
+            summaryData = nil
+            sessionStorageError = "Your workout could not be saved. Please try again."
+            return
+        }
+        checkpointActiveSession()
+        workout.isCompleted = true
+        workout.duration = Date.now.timeIntervalSince(workout.date)
+        guard betterFit.completeWorkout(workout) else {
+            summaryData = nil
+            if showActiveSession {
+                sessionSaveFailed = true
+            } else {
+                saveFailed = true
+            }
+            return
+        }
+        activeWorkoutId = nil
+        showActiveSession = false
+        NotificationCenter.default.post(name: .workoutCompleted, object: nil)
+        do {
+            try draftStore?.clear()
+        } catch {
+            sessionStorageError = "Workout saved, but the draft could not be removed."
+        }
     }
 
     private func cancelWorkout() {
