@@ -39,14 +39,22 @@ struct WorkoutPreviewScreen: View {
                         onAdopt()
                         dismiss()
                     }
+                    .disabled(workout.exercises.isEmpty)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 BFGlassDock {
-                    BFDockPrimaryButton(title: "Start workout", standalone: false, quiet: theme.quietPrimaryAction) {
+                    BFDockPrimaryButton(
+                        title: "Start workout",
+                        systemImage: "play.fill",
+                        standalone: false,
+                        quiet: theme.quietPrimaryAction
+                    ) {
                         onStart()
                         dismiss()
                     }
+                    .disabled(workout.exercises.isEmpty)
+                    .opacity(workout.exercises.isEmpty ? 0.5 : 1)
                     .accessibilityIdentifier("preview-start-workout")
                 }
                 .padding(.bottom, BFSpacing.sm)
@@ -57,29 +65,38 @@ struct WorkoutPreviewScreen: View {
     private var exerciseList: some View {
         VStack(spacing: 0) {
             BFSectionRule(label: "The work", trailing: "\(workout.exercises.count) exercises")
-            ForEach(Array(workout.exercises.enumerated()), id: \.element.id) { index, exercise in
-                BFLedgerRow(
-                    gutter: String(format: "%02d", index + 1),
-                    thumbnail: ExerciseDemoThumbnail.image(
-                        for: exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
-                    ),
-                    title: exercise.name,
-                    meta: meta(for: exercise),
-                    accentEdge: index == 0
+            if workout.exercises.isEmpty {
+                BFEmptyState(
+                    systemImage: "dumbbell",
+                    title: "No exercises in this workout",
+                    message: "Update your gym equipment or choose another session."
                 )
+            } else {
+                ForEach(Array(workout.exercises.enumerated()), id: \.element.id) { index, exercise in
+                    BFLedgerRow(
+                        gutter: String(format: "%02d", index + 1),
+                        thumbnail: ExerciseDemoThumbnail.image(
+                            for: exercise.name, style: exerciseDemoStyle, colorScheme: colorScheme
+                        ),
+                        title: exercise.name,
+                        meta: meta(for: exercise),
+                        accentEdge: index == 0
+                    )
+                }
             }
         }
     }
 
     private var header: some View {
         let muscles = Set(workout.exercises.flatMap(\.muscleGroups)).count
+        let plannedLabel = workout.exercises.isEmpty ? "0'" : "\(workout.duration)'"
         return BFHeaderBlock(
-            eyebrow: "Suggested workout",
+            eyebrow: workout.eyebrow,
             title: workout.name,
             specs: [
                 BFSpecItem(value: "\(workout.exercises.count)", label: "Exercises"),
-                BFSpecItem(value: "\(workout.duration)'", label: "Planned"),
-                BFSpecItem(value: "\(muscles)", label: "Muscles"),
+                BFSpecItem(value: plannedLabel, label: "Planned"),
+                BFSpecItem(value: "\(muscles)", label: "Muscles")
             ],
             yellow: theme.prefersYellowHeaders
         )
@@ -105,8 +122,29 @@ struct WorkoutPreviewScreen: View {
 struct WorkoutPreview: Identifiable {
     var id: String { name }
     let name: String
+    let eyebrow: String
     let duration: Int
     let exercises: [PlannedExercise]
+
+    init(
+        name: String,
+        eyebrow: String = "Suggested workout",
+        duration: Int,
+        exercises: [PlannedExercise]
+    ) {
+        self.name = name
+        self.eyebrow = eyebrow
+        self.duration = duration
+        self.exercises = exercises
+    }
+}
+
+struct HomeSessionOption: Identifiable {
+    let id: String
+    let name: String
+    let meta: String
+    let dim: Bool
+    let preview: WorkoutPreview
 }
 
 // MARK: - Builders
