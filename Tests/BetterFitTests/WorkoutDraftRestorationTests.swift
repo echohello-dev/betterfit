@@ -91,6 +91,99 @@ final class WorkoutDraftRestorationTests: XCTestCase {
         XCTAssertTrue(try relaunched.locallyCompletedWorkoutIDs(for: owner, draftScope: scope).isEmpty)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: accountDirectory.path).isEmpty)
     }
+}
+
+// MARK: - Completion recovery
+
+extension WorkoutDraftRestorationTests {
+    func testRejectedWorkoutCreditsRemoteProgressOnlyAfterSuccessfulRetry() async throws {
+        let stub = SupabaseStub()
+        stub.useLegacySchema(true)
+        let cloud = try await service(stub)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 4))
+        try await cloud.saveStreakData(currentStreak: 0, longestStreak: 8, lastWorkoutDate: nil)
+        var workout = draft.workout
+        workout.isCompleted = true
+        workout.tracksSets = true
+
+        func checkRemote(accepted: Bool, line: UInt = #line) async throws {
+            let profile = try await cloud.getUserProfile()
+            let streak = try await cloud.getStreakData()
+            XCTAssertEqual(profile?.totalWorkouts, accepted ? 5 : 4, line: line)
+            XCTAssertEqual(streak.currentStreak, accepted ? 1 : 0, line: line)
+            XCTAssertEqual(streak.longestStreak, 8, line: line)
+            XCTAssertEqual(stub.rows("workouts").count, accepted ? 1 : 0, line: line)
+            XCTAssertEqual(cloud.pendingWorkouts().map(\.id), accepted ? [] : [workout.id], line: line)
+        }
+
+        do {
+            let app = BetterFit(persistenceService: cloud)
+            await app.initialLoad?.value
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false, workoutDraftScope: scope))
+            for _ in 0..<200 {
+                if !stub.rows("body_map_recovery").isEmpty { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            try await checkRemote(accepted: false)
+        }
+        for accepted in [false, true, true] {
+            stub.useLegacySchema(!accepted)
+            let app = BetterFit(persistenceService: try await service(stub))
+            await app.initialLoad?.value
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), [workout.id])
+            try await checkRemote(accepted: accepted)
+        }
+    }
+
+    func testAcceptedUploadReconcilesCreditAfterOfflineRestartOnlyForOwner() async throws {
+        let stub = SupabaseStub()
+        let saved = draft
+        try store.save(saved)
+        do {
+            let cloud = try await service(stub)
+            try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 4))
+            try await cloud.saveStreakData(currentStreak: 0, longestStreak: 8, lastWorkoutDate: nil)
+            stub.disconnect("user_profiles", "streak_data")
+            let app = BetterFit(persistenceService: cloud)
+            await app.initialLoad?.value
+            var completed = saved.workout
+            completed.isCompleted = true
+            XCTAssertTrue(app.completeWorkout(completed, saveToHealthKit: false, workoutDraftScope: scope))
+            for _ in 0..<200 {
+                if cloud.pendingWorkouts().isEmpty && !stub.rows("body_map_recovery").isEmpty { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertEqual(stub.rows("workouts").count, 1)
+            XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+        }
+
+        stub.disconnect("workouts", "user_profiles", "streak_data")
+        let offline = try await service(stub)
+        let journal = try XCTUnwrap(offline.progressFile)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: journal.path))
+        let resumed = try await restore(offline)
+        XCTAssertNil(resumed)
+        XCTAssertNil(try store.load())
+        stub.disconnect()
+        let other = BetterFit(persistenceService: try await service(stub, userID: UUID()))
+        await other.initialLoad?.value
+        XCTAssertTrue(other.getWorkoutHistory().isEmpty)
+        XCTAssertEqual(other.socialManager.getUserProfile().totalWorkouts, 0)
+        XCTAssertEqual(other.socialManager.getCurrentStreak(), 0)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: journal.path))
+        for _ in 0..<2 {
+            let app = BetterFit(persistenceService: try await service(stub))
+            await app.initialLoad?.value
+            let history = app.getWorkoutHistory()
+            XCTAssertEqual(history.map(\.id), [saved.workout.id])
+            XCTAssertEqual(WeeklyTargetsSummary(workouts: history, now: saved.workout.date).workoutsDone, 1)
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 5)
+            XCTAssertEqual(app.socialManager.getCurrentStreak(), 1)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), 8)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+        }
+    }
 
     func testAcknowledgementBeforeUploadPreventsRecreatingCompletionMarker() async throws {
         let stub = SupabaseStub()

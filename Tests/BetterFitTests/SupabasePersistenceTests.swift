@@ -286,7 +286,11 @@ final class SupabasePersistenceTests: XCTestCase {
 
         XCTAssertTrue(stub.rows("workouts").isEmpty)
     }
+}
 
+// MARK: - Offline persistence
+
+extension SupabasePersistenceTests {
     func testOfflineRelaunchRetriesOnlyForOwnerAndLeavesGuestAlone() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

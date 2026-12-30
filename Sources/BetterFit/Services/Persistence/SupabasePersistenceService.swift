@@ -380,9 +380,11 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
             return display
         }
     }
+}
 
-    // MARK: - Body Map Recovery
+// MARK: - Body Map Recovery
 
+extension SupabasePersistenceService {
     /// Wrapper to include user_id when saving recovery data
     private struct RecoveryRecord: Encodable {
         let userId: UUID

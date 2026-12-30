@@ -352,6 +352,12 @@ final class IntegrationTests: XCTestCase {
         }
 
         let app = BetterFit(persistenceService: persistence)
+        var empty = first
+        empty.exercises[0].sets[0].isCompleted = false
+        XCTAssertTrue(app.completeWorkout(empty, saveToHealthKit: false))
+        XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 0)
+        XCTAssertEqual(WeeklyTargetsSummary(workouts: app.getWorkoutHistory(), now: first.date).workoutsDone, 0)
+        XCTAssertEqual(app.socialManager.getCurrentStreak(), 0)
         XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
         XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
         verify(app, ids: [first.id])
