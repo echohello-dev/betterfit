@@ -165,6 +165,15 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
         equipment.isEmpty ? [.bodyweight] : equipment
     }
 
+    /// Plan Review counts physical gear. Empty selections use the bodyweight fallback.
+    public static func equipmentSummary(_ equipment: Set<Equipment>) -> String {
+        switch equipment.subtracting([.bodyweight]).count {
+        case 0: return OnboardingEquipmentPreset.bodyweightOnly.title
+        case 1: return "1 piece of equipment"
+        case let count: return "\(count) pieces of equipment"
+        }
+    }
+
     /// Returns the scheduled session focus for `offset` days after `startDate` (`nil` = rest day).
     public func sessionKind(onDayOffset offset: Int) -> PlannedSessionKind? {
         guard offset >= 0 else { return nil }

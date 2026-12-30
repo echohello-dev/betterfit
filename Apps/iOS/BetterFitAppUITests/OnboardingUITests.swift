@@ -95,6 +95,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Intermediate"].exists)
         XCTAssertTrue(app.staticTexts["4 days/wk · Upper / lower"].exists)
         XCTAssertTrue(app.staticTexts["60 min · kg"].exists)
+        XCTAssertTrue(app.staticTexts["My gym · 2 pieces of equipment"].exists)
         app.buttons["onboarding-finish-button"].tap()
 
         let tabs = app.tabBars.firstMatch

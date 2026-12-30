@@ -50,6 +50,17 @@ struct OnboardingSetupTests {
         }
     }
 
+    @Test("Plan Review counts only physical gear and uses the bodyweight fallback")
+    func equipmentSummary() {
+        let summary = TrainingSetupPreferences.equipmentSummary
+        #expect(summary([]) == "Bodyweight only")
+        #expect(summary([.bodyweight]) == "Bodyweight only")
+        #expect(summary([.dumbbell]) == "1 piece of equipment")
+        #expect(summary([.bodyweight, .bands]) == "1 piece of equipment")
+        #expect(summary([.bands, .dumbbell]) == "2 pieces of equipment")
+        #expect(summary(OnboardingEquipmentPreset.homeDumbbells.equipment) == "2 pieces of equipment")
+    }
+
     @Test("Empty equipment set safely falls back to bodyweight instead of an empty workout")
     func emptyEquipmentFallsBackToBodyweight() {
         let setup = TrainingSetupPreferences()
