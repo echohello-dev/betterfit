@@ -94,7 +94,6 @@ struct WorkoutLogDetailView: View {
                     ink: BFColors.identityInk
                 )
                 .padding(.top, 10)
-                .accessibilityIdentifier("workout-detail-stats")
 
                 if let sessionNote {
                     Text(sessionNote)
