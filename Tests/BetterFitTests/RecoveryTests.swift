@@ -23,7 +23,9 @@ final class RecoveryTests: XCTestCase {
         
         let workout = Workout(
             name: "Chest Day",
-            exercises: [WorkoutExercise(exercise: exercise)]
+            exercises: [
+                WorkoutExercise(exercise: exercise, sets: [ExerciseSet(reps: 8, isCompleted: true)])
+            ]
         )
         
         bodyMap.recordWorkout(workout)
@@ -43,7 +45,9 @@ final class RecoveryTests: XCTestCase {
         
         let workout = Workout(
             name: "Leg Day",
-            exercises: [WorkoutExercise(exercise: exercise)]
+            exercises: [
+                WorkoutExercise(exercise: exercise, sets: [ExerciseSet(reps: 8, isCompleted: true)])
+            ]
         )
         
         manager.recordWorkout(workout)

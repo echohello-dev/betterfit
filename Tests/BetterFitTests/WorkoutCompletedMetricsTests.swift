@@ -279,6 +279,25 @@ struct WorkoutCompletedMetricsTests {
         #expect(relaunched.socialManager.getCurrentStreak() == 1)
     }
 
+    @Test(arguments: [(0, 3), (1, 3), (2, 0), (9, 0)])
+    func storedStreakExpiresAfterAMissedCalendarDay(daysAgo: Int, expected: Int) throws {
+        let suiteName = "betterfit.tests.stale.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let calendar = Calendar.current
+        let lastDay = try #require(
+            calendar.date(byAdding: .day, value: -daysAgo, to: calendar.startOfDay(for: Date())))
+        LocalPersistenceService(userDefaults: defaults).saveStreakDataSynchronously(
+            currentStreak: 3, longestStreak: 5, lastWorkoutDate: lastDay)
+
+        let relaunched = BetterFit(
+            persistenceService: LocalPersistenceService(userDefaults: defaults))
+
+        #expect(relaunched.socialManager.getCurrentStreak() == expected)
+        #expect(relaunched.socialManager.getUserProfile().currentStreak == expected)
+        #expect(relaunched.socialManager.getLongestStreak() == 5)
+    }
+
     @Test func asyncPersistenceLoadRestoresWorkoutsStreakAndNotifiesObservers() async throws {
         let savedWorkout = Workout(
             name: "Async Session",

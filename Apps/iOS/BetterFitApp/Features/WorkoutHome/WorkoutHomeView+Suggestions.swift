@@ -48,10 +48,11 @@ extension WorkoutHomeView {
         return entries.map { entry in
             let planned = entry.lastWorkout.toPlannedExercises()
             let loggedMinutes: Int = {
+                if let target = planManager?.configuredDurationMinutes { return target }
                 if let duration = entry.lastWorkout.duration, duration.isFinite, duration > 0 {
                     return max(1, Int((duration / 60.0).rounded()))
                 }
-                return max(20, planned.count * 6)
+                return sessionMinutes(exerciseCount: planned.count)
             }()
             let preview = WorkoutPreview(
                 name: entry.name,
@@ -122,7 +123,7 @@ extension WorkoutHomeView {
         candidate: SuggestionCandidate,
         exercises compatible: [PlannedExercise]
     ) -> HomeSessionOption {
-        let minutes = max(20, compatible.count * 6)
+        let minutes = sessionMinutes(exerciseCount: compatible.count)
         let muscles = summarizedMuscles(for: compatible)
         let recovering = isSessionRecovering(compatible)
 
