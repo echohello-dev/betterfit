@@ -2,16 +2,31 @@ import BetterFit
 import SwiftUI
 
 struct OnboardingView: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var step = Step.welcome
-    @State private var setup = TrainingSetup()
-    @State private var gym: GymProfile
-    @State private var unit: WeightUnitSetting
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @AppStorage(ExerciseDemoStyle.storageKey) var exerciseDemoStyle = ExerciseDemoStyle.ink
+
+    @State var path: [OnboardingStep] = []
+    @State var setup = TrainingSetup()
+    @State var gym: GymProfile
+    @State var unit: WeightUnitSetting
+    @State var hasManuallySelectedSplit = false
+    @State var showEquipmentGuardNotice = false
+
     let onSignIn: (() -> Void)?
     let onFinish: (TrainingSetup, WeightUnitSetting, GymProfile?) -> Void
 
-    private enum Step {
-        case welcome, training, gym
+    enum OnboardingStep: Int, Hashable, CaseIterable {
+        case goal = 1
+        case routine = 2
+        case gym = 3
+        case review = 4
+
+        static let totalSteps = 4
+
+        var next: OnboardingStep? {
+            OnboardingStep(rawValue: rawValue + 1)
+        }
     }
 
     init(
@@ -20,166 +35,120 @@ struct OnboardingView: View {
         onSignIn: (() -> Void)?,
         onFinish: @escaping (TrainingSetup, WeightUnitSetting, GymProfile?) -> Void
     ) {
-        _gym = State(initialValue: gym)
+        var initialGym = gym
+        initialGym.equipment = TrainingSetupPreferences.sanitizedEquipment(gym.equipment)
+        _gym = State(initialValue: initialGym)
         _unit = State(initialValue: unit ?? .lbs)
         self.onSignIn = onSignIn
         self.onFinish = onFinish
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if step == .training {
-                    trainingStep
-                } else {
-                    ScrollView {
-                        if step == .gym {
-                            gymStep
-                        } else {
-                            welcome
-                        }
-                    }
-                    .padding(.horizontal, BFSpacing.pageHorizontal)
+        NavigationStack(path: $path) {
+            welcomeScreen
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: OnboardingStep.self) { step in
+                    stepScreen(for: step)
                 }
+        }
+        .tint(BFColors.accentText(for: scheme))
+    }
+
+    // MARK: - Step Routing
+
+    @ViewBuilder
+    private func stepScreen(for step: OnboardingStep) -> some View {
+        Group {
+            switch step {
+            case .goal:
+                goalStep
+            case .routine:
+                routineStep
+            case .gym:
+                gymStep
+            case .review:
+                reviewStep
             }
-            .bfPageBackground()
-            .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                footer
-                    .padding(BFSpacing.pageHorizontal)
-                    .background(BFColors.background(for: scheme))
+        }
+        .bfPageBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                OnboardingProgressPill(
+                    currentStep: step.rawValue,
+                    totalSteps: OnboardingStep.totalSteps
+                )
             }
         }
     }
 
-    // MARK: - Welcome
+    // MARK: - Navigation & Mutations
 
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: BFSpacing.xxl) {
-            Image("IconLettermark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 76, height: 76)
-                .clipShape(RoundedRectangle(cornerRadius: BFRadius.card))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: BFSpacing.md) {
-                Text("Train with direction")
-                    .font(BFTypography.largeTitle)
-                    .tracking(BFTypography.displayTracking)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Plan your session, log each set and see how you recover.")
-                    .font(BFTypography.body)
-                    .foregroundStyle(BFColors.textSecondary(for: scheme))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, BFSpacing.xxxl * 2)
+    func advance(to step: OnboardingStep) {
+        path.append(step)
     }
 
-    // MARK: - Training
-
-    private var trainingStep: some View {
-        VStack(alignment: .leading, spacing: BFSpacing.lg) {
-            VStack(alignment: .leading, spacing: BFSpacing.lg) {
-                BFIconButton(systemImage: "chevron.left", accessibilityLabel: "Back") {
-                    step = .welcome
-                }
-                Text("Make a training plan")
-                    .font(BFTypography.largeTitle)
-                    .tracking(BFTypography.displayTracking)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .padding(.horizontal, BFSpacing.pageHorizontal)
-            .padding(.top, BFSpacing.lg)
-
-            Form {
-                Picker("Goal", selection: $setup.goal) {
-                    Text("General fitness").tag(TrainingGoal.generalFitness)
-                    Text("Build strength").tag(TrainingGoal.strength)
-                    Text("Build muscle").tag(TrainingGoal.hypertrophy)
-                    Text("Improve endurance").tag(TrainingGoal.endurance)
-                }
-                Toggle("New to strength training", isOn: $setup.isNewToTraining)
-                Stepper("\(setup.daysPerWeek) days per week", value: $setup.daysPerWeek, in: 1...7)
-                Picker("Training split", selection: $setup.split) {
-                    ForEach(TrainingSetup.Split.allCases, id: \.self) { split in
-                        Text(split.rawValue).tag(split)
-                    }
-                }
-                Picker("Weight unit", selection: $unit) {
-                    ForEach(WeightUnitSetting.allCases) { unit in
-                        Text(unit.rawValue).tag(unit)
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
+    func updateDaysPerWeek(_ newValue: Int) {
+        let clamped = TrainingSetupPreferences.clampedDays(newValue)
+        setup.daysPerWeek = clamped
+        if !hasManuallySelectedSplit {
+            setup.split = TrainingSplit.recommended(forDaysPerWeek: clamped)
         }
     }
 
-    // MARK: - Gym
-
-    private var gymStep: some View {
-        VStack(alignment: .leading, spacing: BFSpacing.lg) {
-            BFIconButton(systemImage: "chevron.left", accessibilityLabel: "Back") {
-                step = .training
-            }
-            Text("Set up your gym")
-                .font(BFTypography.largeTitle)
-                .tracking(BFTypography.displayTracking)
-                .accessibilityAddTraits(.isHeader)
-            Text("Select what you have available. You can change this on Plan.")
-                .font(BFTypography.body)
-                .foregroundStyle(BFColors.textSecondary(for: scheme))
-            TextField("Location name", text: $gym.name)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Location name")
-            Button("Bodyweight only") { gym.equipment = [.bodyweight] }
-                .buttonStyle(.bfSecondary)
-
-            VStack(spacing: 0) {
-                ForEach(Equipment.allCases, id: \.self) { item in
-                    GymEquipmentRow(equipment: item, isAvailable: gym.equipment.contains(item)) {
-                        if gym.equipment.contains(item) {
-                            gym.equipment.remove(item)
-                        } else {
-                            gym.equipment.insert(item)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.top, BFSpacing.lg)
+    func selectSplit(_ split: TrainingSplit) {
+        hasManuallySelectedSplit = true
+        setup.split = split
     }
 
-    // MARK: - Actions
+    func applyPreset(_ preset: OnboardingEquipmentPreset) {
+        showEquipmentGuardNotice = false
+        gym.equipment = preset.equipment
+    }
 
-    private var footer: some View {
-        VStack(spacing: BFSpacing.sm) {
-            Button(primaryTitle) {
-                switch step {
-                case .welcome: step = .training
-                case .training: step = .gym
-                case .gym: onFinish(setup, unit, gym)
-                }
+    func toggleEquipment(_ item: Equipment) {
+        if gym.equipment.contains(item) {
+            if gym.equipment.count <= 1 {
+                showEquipmentGuardNotice = true
+                return
             }
-            .buttonStyle(.bfPrimary)
-
-            if step == .gym {
-                Button("Skip gym setup") { onFinish(setup, unit, nil) }
-                    .buttonStyle(.bfGhost)
-            } else if step == .welcome, let onSignIn {
-                Button("Sign in", action: onSignIn)
-                    .buttonStyle(.bfGhost)
-            }
+            gym.equipment.remove(item)
+            showEquipmentGuardNotice = false
+        } else {
+            gym.equipment.insert(item)
+            showEquipmentGuardNotice = false
         }
     }
 
-    private var primaryTitle: String {
-        switch step {
-        case .welcome: "Get started"
-        case .training: "Set up my gym"
-        case .gym: "View my plan"
-        }
+    func finishWithGym() {
+        var finalGym = gym
+        let trimmed = gym.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        finalGym.name = trimmed.isEmpty ? GymProfileSet.defaultProfileName : trimmed
+        finalGym.equipment = TrainingSetupPreferences.sanitizedEquipment(gym.equipment)
+        onFinish(setup, unit, finalGym)
     }
+
+    func finishSkippingGym() {
+        onFinish(setup, unit, nil)
+    }
+
+    // MARK: - Derived Preview
+
+    var previewEquipment: Set<Equipment> {
+        TrainingSetupPreferences.sanitizedEquipment(gym.equipment)
+    }
+
+    var firstWorkoutExercises: [PlannedExercise] {
+        setup.exercises(for: setup.firstWorkoutType, equipment: previewEquipment)
+    }
+}
+
+#Preview {
+    OnboardingView(
+        gym: GymProfile(name: GymProfileSet.defaultProfileName),
+        unit: .lbs,
+        onSignIn: {},
+        onFinish: { _, _, _ in }
+    )
+    .preferredColorScheme(.dark)
 }

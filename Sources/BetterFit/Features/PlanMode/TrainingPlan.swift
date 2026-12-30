@@ -66,7 +66,7 @@ public struct TrainingWeek: Identifiable, Codable, Equatable {
 }
 
 /// Training goals
-public enum TrainingGoal: String, Codable, CaseIterable {
+public enum TrainingGoal: String, Codable, CaseIterable, Sendable {
     case strength
     case hypertrophy
     case endurance
