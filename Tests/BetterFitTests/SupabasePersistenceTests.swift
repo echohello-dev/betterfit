@@ -203,13 +203,16 @@ final class SupabasePersistenceTests: XCTestCase {
         let app = BetterFit(persistenceService: cloud)
         await app.initialLoad?.value
         let workout = Workout(name: "Session")
+        app.startWorkout(workout)
         try Data().write(to: root)
         XCTAssertFalse(app.completeWorkout(workout, saveToHealthKit: false))
         XCTAssertTrue(app.getWorkoutHistory().isEmpty)
+        XCTAssertEqual(app.getActiveWorkout()?.id, workout.id)
         try FileManager.default.removeItem(at: root)
         stub.fail("workouts")
         XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
         XCTAssertEqual(cloud.pendingWorkouts(), [workout])
+        XCTAssertNil(app.getActiveWorkout())
     }
 
     func testHistoryFailureDoesNotBlockProfileOrRecovery() async throws {

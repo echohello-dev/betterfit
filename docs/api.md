@@ -328,6 +328,9 @@ for a checkpoint whose workout is already saved as completed. `clear()` removes
 only that scope's checkpoint and is safe to repeat. Storage and decoding errors
 are thrown to the caller. The iOS host checkpoints confirmed edits/logged sets
 and offers Resume after relaunch; raw text still being typed is not checkpointed.
+Finishing uses `BetterFit.completeWorkout(_:)` as the single staging gate. A false
+result keeps the active session and checkpoint for retry; the host clears the
+checkpoint and announces completion only after a true result.
 
 ### `WorkoutTemplate`
 
