@@ -9,7 +9,10 @@ public struct Workout: Identifiable, Codable, Equatable {
     public var duration: TimeInterval?
     public var isCompleted: Bool
     public var templateId: UUID?
-    
+    /// Indicates whether the session was started as a set-tracked workout (e.g. an empty
+    /// Quick workout before any exercises are added). `nil` for legacy or non-set records.
+    public var tracksSets: Bool?
+
     public init(
         id: UUID = UUID(),
         name: String,
@@ -17,7 +20,8 @@ public struct Workout: Identifiable, Codable, Equatable {
         date: Date = Date(),
         duration: TimeInterval? = nil,
         isCompleted: Bool = false,
-        templateId: UUID? = nil
+        templateId: UUID? = nil,
+        tracksSets: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -26,6 +30,7 @@ public struct Workout: Identifiable, Codable, Equatable {
         self.duration = duration
         self.isCompleted = isCompleted
         self.templateId = templateId
+        self.tracksSets = tracksSets
     }
 }
 
