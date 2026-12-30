@@ -481,7 +481,6 @@ private extension BetterFit {
                 let saved = try await persistenceService.getUserProfile()
                 remoteReadLock.withLock {
                     var profile = saved ?? socialManager.getUserProfile()
-                    profile.totalWorkouts = progress.reconciledTotal(saved: saved?.totalWorkouts ?? 0)
                     if remoteReads.streak { profile.currentStreak = socialManager.getCurrentStreak() }
                     profile.longestStreak = max(profile.longestStreak, socialManager.getLongestStreak())
                     socialManager.updateUserProfile(profile)
@@ -514,7 +513,7 @@ private extension BetterFit {
                 if saved != nil {
                     remoteReads.streak = true
                     if remoteReads.profile && previous != socialManager.getUserProfile() {
-                        progress.refreshProfileCounters(total: previous.totalWorkouts)
+                        progress.refreshProfileCounters()
                     }
                 }
             }
@@ -531,6 +530,7 @@ private extension BetterFit {
         let profile: UserProfile
         let lastDate: Date?
         let profileIDs: Set<UUID>
+        let legacyPendingIDs: Set<UUID>
         let streakIDs: Set<UUID>
     }
 
@@ -539,15 +539,26 @@ private extension BetterFit {
         let snapshot = remoteReadLock.withLock {
             let profile = socialManager.getUserProfile()
             let ids = remoteReads.profile ? progress.profileIDs : []
-            if !ids.isEmpty { progress.prepareProfile(total: profile.totalWorkouts, ids: ids) }
             return ProgressSnapshot(
                 profile: profile, lastDate: socialManager.getLastWorkoutDate(),
-                profileIDs: ids, streakIDs: remoteReads.streak ? progress.streakIDs : []
+                profileIDs: ids, legacyPendingIDs: progress.legacyPendingIDs,
+                streakIDs: remoteReads.streak ? progress.streakIDs : []
             )
         }
         if !snapshot.profileIDs.isEmpty {
             do {
-                try await persistenceService.saveUserProfile(snapshot.profile)
+                if let owner = persistenceService as? WorkoutProgressOwner {
+                    let total = try await owner.creditWorkouts(
+                        snapshot.profileIDs, pending: snapshot.legacyPendingIDs, profile: snapshot.profile
+                    )
+                    remoteReadLock.withLock {
+                        var profile = socialManager.getUserProfile()
+                        profile.totalWorkouts = total
+                        socialManager.updateUserProfile(profile)
+                    }
+                } else {
+                    try await persistenceService.saveUserProfile(snapshot.profile)
+                }
                 remoteReadLock.withLock { progress.acknowledge(.profile, ids: snapshot.profileIDs) }
             } catch {
                 print("Profile progress remains pending: \(error)")

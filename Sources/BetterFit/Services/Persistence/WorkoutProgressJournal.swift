@@ -4,6 +4,7 @@ import Foundation
 protocol WorkoutProgressOwner {
     var progressAccountID: UUID? { get }
     var progressRoot: URL? { get }
+    func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int
 }
 
 extension WorkoutProgressOwner {
@@ -19,9 +20,12 @@ struct WorkoutProgressJournal {
         let date: Date
         var needsProfile = true
         var needsStreak = true
-        var targetTotal: Int?
         // Older journals have no confirmation. Require a history match before replay.
         var uploaded: Bool?
+        // Missing on legacy entries only. A prior absolute write may have
+        // committed despite a lost reply. Retain that evidence for reconciliation.
+        var targetTotal: Int?
+        var usesIDCredit: Bool? = true
     }
 
     private let file: URL?
@@ -52,7 +56,14 @@ struct WorkoutProgressJournal {
         return true
     }
 
-    var profileIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsProfile }.keys) }
+    var profileIDs: Set<UUID> {
+        Set(confirmed.filter { $0.value.needsProfile && $0.value.targetTotal == nil }.keys)
+    }
+
+    var legacyPendingIDs: Set<UUID> {
+        profileIDs.filter { entries[$0]?.usesIDCredit == nil }
+    }
+
     var streakIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsStreak }.keys) }
     var streakDates: [Date] { confirmed.values.filter(\.needsStreak).map(\.date).sorted() }
 
@@ -62,25 +73,11 @@ struct WorkoutProgressJournal {
         persist()
     }
 
-    // A successful upsert can lose its reply. Reapply the absolute target in that
-    // case, adding only finishes that have never been included in a write.
-    func reconciledTotal(saved: Int) -> Int {
-        let pending = confirmed.values.filter(\.needsProfile)
-        let target = pending.compactMap(\.targetTotal).max() ?? 0
-        return max(saved, target) + pending.filter { $0.targetTotal == nil }.count
-    }
-
-    mutating func prepareProfile(total: Int, ids: Set<UUID>) {
-        for id in ids { entries[id]?.targetTotal = total }
-        persist()
-    }
-
-    // The profile can have been credited while the streak was unavailable.
-    // Refresh its mirrored streak counters without applying the count again.
-    mutating func refreshProfileCounters(total: Int) {
+    // Replaying an acknowledged ID refreshes mirrored streaks without incrementing the total.
+    mutating func refreshProfileCounters() {
         for id in streakIDs where entries[id]?.needsProfile == false {
+            entries[id]?.usesIDCredit = true
             entries[id]?.needsProfile = true
-            entries[id]?.targetTotal = total
         }
     }
 
