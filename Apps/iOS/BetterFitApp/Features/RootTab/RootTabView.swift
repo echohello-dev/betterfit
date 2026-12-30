@@ -53,6 +53,8 @@ struct RootTabView: View {
     @State private var healthKitManager: HealthKitManager?
     @State private var planManager: WorkoutPlanManager
     @State private var summaryData: WorkoutSummaryData?
+    @State private var sessionSaveFailed = false
+    @State private var saveFailed = false
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
 
@@ -120,9 +122,19 @@ struct RootTabView: View {
                     onFinishedSummary: { summaryData = $0 }
                 )
                 .toolbar(.hidden, for: .navigationBar)
+                .alert("Could not save workout", isPresented: $sessionSaveFailed) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Your session is still open. Please try saving again.")
+                }
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .alert("Could not save workout", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your session is still open. Please try saving again.")
         }
         .sheet(isPresented: $showSummary, onDismiss: { summaryData = nil }) {
             if let summaryData {
@@ -237,7 +249,15 @@ struct RootTabView: View {
             var completedWorkout = workout
             completedWorkout.isCompleted = true
             completedWorkout.duration = Date.now.timeIntervalSince(workout.date)
-            betterFit.completeWorkout(completedWorkout)
+            guard betterFit.completeWorkout(completedWorkout) else {
+                summaryData = nil
+                if showActiveSession {
+                    sessionSaveFailed = true
+                } else {
+                    saveFailed = true
+                }
+                return
+            }
         }
         activeWorkoutId = nil
         showActiveSession = false
