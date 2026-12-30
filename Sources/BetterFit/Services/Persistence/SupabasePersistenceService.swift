@@ -9,7 +9,14 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     private let accountID: UUID?
     private let pendingDirectory: URL?
     private static let fileLock = NSLock()
-    private let decoder = JSONDecoder()
+    private let decoder = SupabasePersistenceService.makeDecoder()
+
+    private static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
+        return decoder
+    }
 
     // MARK: - Table Names
 
@@ -31,8 +38,6 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         pendingDirectory = self.accountID.flatMap { id in
             root?.appendingPathComponent("BetterFit/Pending/\(id)")
         }
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
         self.client = supabaseClient
     }
 
@@ -61,7 +66,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     // MARK: - Workouts
 
     /// Wrapper to include user_id when saving workouts
-    private struct WorkoutRecord: Encodable {
+    struct WorkoutRecord: Encodable {
         let id: UUID
         let userId: UUID
         let name: String
@@ -70,6 +75,19 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         let duration: TimeInterval?
         let isCompleted: Bool
         let templateId: UUID?
+        let tracksSets: Bool?
+
+        init(_ workout: Workout, userId: UUID) {
+            id = workout.id
+            self.userId = userId
+            name = workout.name
+            exercises = workout.exercises
+            date = workout.date
+            duration = workout.duration
+            isCompleted = workout.isCompleted
+            templateId = workout.templateId
+            tracksSets = workout.tracksSets
+        }
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -80,6 +98,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             case duration
             case isCompleted = "is_completed"
             case templateId = "template_id"
+            case tracksSets = "tracks_sets"
         }
     }
 
@@ -90,16 +109,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
 
     func upload(_ workout: Workout) async throws {
         let userId = try getCurrentUserId()
-        let record = WorkoutRecord(
-            id: workout.id,
-            userId: userId,
-            name: workout.name,
-            exercises: workout.exercises,
-            date: workout.date,
-            duration: workout.duration,
-            isCompleted: workout.isCompleted,
-            templateId: workout.templateId
-        )
+        let record = WorkoutRecord(workout, userId: userId)
         try await client
             .from(Tables.workouts)
             .upsert(record)
@@ -121,6 +131,10 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         }
     }
 
+    static func decodeWorkouts(_ data: Data) throws -> [Workout] {
+        return try makeDecoder().decode([HistoryRow].self, from: data).compactMap(\.workout)
+    }
+
     public func getWorkouts() async throws -> [Workout] {
         let data = try await client
             .from(Tables.workouts)
@@ -129,8 +143,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             .order("date", ascending: false)
             .execute()
             .data
-        let response = try decoder.decode([HistoryRow].self, from: data)
-        return response.compactMap(\.workout)
+        return try Self.decodeWorkouts(data)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
@@ -146,8 +159,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             .order("date", ascending: false)
             .execute()
             .data
-        let response = try decoder.decode([HistoryRow].self, from: data)
-        return response.compactMap(\.workout)
+        return try Self.decodeWorkouts(data)
     }
 
     public func deleteWorkout(_ workoutId: UUID) async throws {
