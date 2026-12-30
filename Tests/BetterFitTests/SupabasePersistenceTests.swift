@@ -324,6 +324,48 @@ extension SupabasePersistenceTests {
         XCTAssertEqual(try guest.getWorkoutsSynchronously().map(\.name), ["Guest"])
     }
 
+    func testRejectedWorkoutCreditsRemoteProgressOnlyAfterSuccessfulRetry() async throws {
+        let stub = SupabaseStub()
+        stub.useLegacySchema(true)
+        let cloud = try await service(stub, alice)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 4))
+        try await cloud.saveStreakData(currentStreak: 0, longestStreak: 8, lastWorkoutDate: nil)
+        let logged = ExerciseSet(reps: 8, weight: 20, isCompleted: true)
+        let workout = Workout(
+            name: "Tracked", exercises: [WorkoutExercise(exercise: exercise, sets: [logged])],
+            isCompleted: true, tracksSets: true
+        )
+
+        func checkRemote(accepted: Bool, line: UInt = #line) async throws {
+            let profile = try await cloud.getUserProfile()
+            let streak = try await cloud.getStreakData()
+            XCTAssertEqual(profile?.totalWorkouts, accepted ? 5 : 4, line: line)
+            XCTAssertEqual(streak.currentStreak, accepted ? 1 : 0, line: line)
+            XCTAssertEqual(streak.longestStreak, 8, line: line)
+            XCTAssertEqual(stub.rows("workouts").count, accepted ? 1 : 0, line: line)
+            XCTAssertEqual(cloud.pendingWorkouts().map(\.id), accepted ? [] : [workout.id], line: line)
+        }
+
+        do {
+            let app = BetterFit(persistenceService: cloud)
+            await app.initialLoad?.value
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if !stub.rows("body_map_recovery").isEmpty { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertFalse(stub.rows("body_map_recovery").isEmpty)
+            try await checkRemote(accepted: false)
+        }
+        for accepted in [false, true, true] {
+            stub.useLegacySchema(!accepted)
+            let app = BetterFit(persistenceService: try await service(stub, alice))
+            await app.initialLoad?.value
+            XCTAssertEqual(app.getWorkoutHistory().map(\.id), [workout.id])
+            try await checkRemote(accepted: accepted)
+        }
+    }
+
     func testUploadedWorkoutReplaysMissingProgressOnlyOnceForItsOwner() async throws {
         let stub = SupabaseStub()
         let workout = Workout(name: "Offline", isCompleted: true)
