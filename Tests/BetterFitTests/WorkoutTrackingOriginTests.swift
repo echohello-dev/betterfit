@@ -5,6 +5,25 @@ import Testing
 @testable import BetterFit
 
 struct WorkoutTrackingOriginTests {
+    @Test func emptyQuickHistoryPreservesProfileBestWithoutStartingStreak() throws {
+        let suite = "betterfit.tests.quick.profile.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = LocalPersistenceService(userDefaults: defaults)
+        var profile = UserProfile(username: "Test")
+        profile.longestStreak = 20
+        try storage.saveUserProfileSynchronously(profile)
+        try storage.saveWorkoutSynchronously(
+            Workout(name: "Quick workout", duration: 95, isCompleted: true, tracksSets: true)
+        )
+
+        let restored = BetterFit(persistenceService: storage)
+        #expect(restored.getWorkoutHistory().count == 1)
+        #expect(restored.socialManager.getLongestStreak() == 20)
+        #expect(restored.socialManager.getCurrentStreak() == 0)
+        #expect(restored.socialManager.getLastWorkoutDate() == nil)
+    }
+
     @Test func removingAllPlannedExercisesDoesNotTurnStrengthIntoCardio() throws {
         let betterFit = BetterFit()
         let exercise = Exercise(name: "Bench", equipmentRequired: .barbell, muscleGroups: [.chest])

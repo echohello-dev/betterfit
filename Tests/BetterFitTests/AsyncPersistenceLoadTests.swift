@@ -6,9 +6,11 @@ import Testing
 struct AsyncPersistenceLoadTests {
     private enum StubError: Error {
         case profileReadFailed
+        case streakReadFailed
     }
 
-    @Test func notifiesHistoryEvenWhenLaterProfileReadFails() async throws {
+    @Test(arguments: [true, false], [true, false])
+    func protectsUnreadStreakAndProfileRows(hasSavedStreak: Bool, hasProfile: Bool) async throws {
         let bench = Exercise(
             name: "Bench Press",
             equipmentRequired: .barbell,
@@ -26,7 +28,8 @@ struct AsyncPersistenceLoadTests {
             duration: 1800,
             isCompleted: true
         )
-        let persistence = FailingProfilePersistenceService(workouts: [savedWorkout])
+        let persistence = PartialPersistenceService(
+            workouts: [savedWorkout], hasSavedStreak: hasSavedStreak, hasProfile: hasProfile)
 
         let (notifications, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
         let token = NotificationCenter.default.addObserver(
@@ -40,6 +43,7 @@ struct AsyncPersistenceLoadTests {
         let timeout = Task {
             try await Task.sleep(for: .seconds(5))
             continuation.finish()
+            persistence.writes.continuation.finish()
         }
         defer {
             timeout.cancel()
@@ -49,16 +53,34 @@ struct AsyncPersistenceLoadTests {
 
         let betterFit = BetterFit(persistenceService: persistence)
         let received = await notifications.first { $0 == ObjectIdentifier(betterFit) }
-        try #require(received != nil, "Timed out waiting for history notification after profile failure")
+        try #require(received != nil, "Timed out waiting for history notification after partial load")
 
         #expect(betterFit.getWorkoutHistory().map(\.id) == [savedWorkout.id])
-        #expect(betterFit.socialManager.getCurrentStreak() == 1)
+        #expect(betterFit.socialManager.getCurrentStreak() == (hasSavedStreak ? 2 : 1))
+        let expectedBest = hasSavedStreak ? 20 : (hasProfile ? 15 : 1)
+        #expect(betterFit.socialManager.getLongestStreak() == expectedBest)
+
+        betterFit.completeWorkout(Workout(name: "Next", exercises: savedWorkout.exercises), saveToHealthKit: false)
+        var writes: [String: Int] = [:]
+        for await (row, best) in persistence.writes.stream {
+            writes[row] = best
+        }
+        #expect(writes["recovery"] == 1)
+        #expect(writes["profile"] == (hasProfile ? expectedBest : nil))
+        #expect(writes["streak"] == (hasSavedStreak ? expectedBest : nil))
     }
 
-    private final class FailingProfilePersistenceService: PersistenceProtocol {
+    private final class PartialPersistenceService: PersistenceProtocol {
         private let workouts: [Workout]
 
-        init(workouts: [Workout]) {
+        private let hasSavedStreak: Bool
+
+        private let hasProfile: Bool
+        let writes = AsyncStream<(String, Int)>.makeStream()
+
+        init(workouts: [Workout], hasSavedStreak: Bool, hasProfile: Bool) {
+            self.hasProfile = hasProfile
+            self.hasSavedStreak = hasSavedStreak
             self.workouts = workouts
         }
 
@@ -73,15 +95,28 @@ struct AsyncPersistenceLoadTests {
         func getActivePlan() async throws -> TrainingPlan? { nil }
         func getPlans() async throws -> [TrainingPlan] { [] }
         func deletePlan(_ planId: UUID) async throws {}
-        func saveUserProfile(_ profile: UserProfile) async throws {}
-        func getUserProfile() async throws -> UserProfile? { throw StubError.profileReadFailed }
-        func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {}
+        func saveUserProfile(_ profile: UserProfile) async throws {
+            writes.continuation.yield(("profile", profile.longestStreak))
+        }
+        func getUserProfile() async throws -> UserProfile? {
+            guard hasProfile else { throw StubError.profileReadFailed }
+            var profile = UserProfile(username: "Test")
+            profile.longestStreak = 15
+            return profile
+        }
+        func saveBodyMapRecovery(_ recovery: BodyMapRecovery) async throws {
+            writes.continuation.yield(("recovery", 1))
+            writes.continuation.finish()
+        }
         func getBodyMapRecovery() async throws -> BodyMapRecovery? { nil }
-        func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {}
+        func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {
+            writes.continuation.yield(("streak", longestStreak))
+        }
         func getStreakData() async throws -> (
             currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?
         ) {
-            (0, 0, nil)
+            guard hasSavedStreak else { throw StubError.streakReadFailed }
+            return (2, 20, workouts.first?.date)
         }
         func clearAllData() async throws {}
     }
