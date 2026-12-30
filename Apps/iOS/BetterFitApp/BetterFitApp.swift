@@ -5,6 +5,7 @@ import SwiftUI
 struct BetterFitApp: App {
     @StateObject private var authService: AuthService
     @State private var betterFit: BetterFit?
+    @State private var betterFitScope: TrainingSetupScope?
     @State private var showSignIn = false
     @State private var showConfigWarning = true
 
@@ -73,7 +74,7 @@ struct BetterFitApp: App {
                             onLogout: isDemoMode ? nil : signOut,
                             trainingSetup: isDemoMode && testOnboardingID == nil
                                 ? nil
-                                : TrainingSetup.load(from: setupDefaults, scope: activeSetupScope),
+                                : betterFitScope.flatMap { TrainingSetup.load(from: setupDefaults, scope: $0) },
                             gymStore: gymStore,
                             isSupabaseConfigured: config.isSupabaseConfigured,
                             showGuestBanner: $showConfigWarning
@@ -142,34 +143,34 @@ struct BetterFitApp: App {
 
     // MARK: - BetterFit Initialization
 
-    private var activeSetupScope: TrainingSetupScope {
-        if !isDemoMode, config.isSupabaseConfigured, let userID = authService.user?.id {
-            return .account(userID)
-        }
-        return .guest
-    }
-
+    @MainActor
     private func initializeBetterFitWithLocalPersistence() {
         let localPersistence = LocalPersistenceService(userDefaults: setupDefaults)
         initializeBetterFit(persistenceService: localPersistence, scope: .guest)
     }
 
+    @MainActor
     private func initializeBetterFitWithSupabasePersistence() {
+        guard let accountID = authService.user?.id else { return }
         let supabasePersistence = authService.makePersistenceService()
-        let scope = authService.user.map { TrainingSetupScope.account($0.id) }
-        initializeBetterFit(persistenceService: supabasePersistence, scope: scope)
+        initializeBetterFit(persistenceService: supabasePersistence, scope: .account(accountID))
     }
 
+    @MainActor
     private func initializeBetterFit(
         persistenceService: PersistenceProtocol,
-        scope: TrainingSetupScope?
+        scope: TrainingSetupScope
     ) {
         let instance = BetterFit(persistenceService: persistenceService)
         instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
         betterFit = instance
-        guard let scope else { return }
-        Task {
-            await instance.restoreTrainingPlan(from: setupDefaults, scope: scope)
+        betterFitScope = scope
+        Task { @MainActor in
+            await instance.restoreTrainingPlan(
+                from: setupDefaults,
+                scope: scope,
+                shouldApply: { betterFit === instance && betterFitScope == scope }
+            )
         }
     }
 
@@ -235,8 +236,9 @@ struct BetterFitApp: App {
 
     // MARK: - Onboarding and account
 
+    @MainActor
     private func finishOnboarding(setup: TrainingSetup, unit: WeightUnitSetting, gym: GymProfile?) {
-        let scope = activeSetupScope
+        guard let betterFit, let scope = betterFitScope else { return }
         var savedSetup = setup
         savedSetup.startDate = .now
         savedSetup.preferences.planID = UUID()
@@ -251,12 +253,14 @@ struct BetterFitApp: App {
                 for: activeID
             )
             gymStore.save(profiles)
-            betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
+            betterFit.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
         }
-        if let betterFit {
-            Task {
-                await betterFit.restoreTrainingPlan(from: setupDefaults, scope: scope)
-            }
+        Task { @MainActor in
+            await betterFit.restoreTrainingPlan(
+                from: setupDefaults,
+                scope: scope,
+                shouldApply: { self.betterFit === betterFit && self.betterFitScope == scope }
+            )
         }
         hasCompletedOnboarding = true
     }
