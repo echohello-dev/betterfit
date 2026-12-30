@@ -52,7 +52,6 @@ struct RootTabView: View {
     @State var hasUnrestoredDraft = false
     @State private var restoreAttempt = 0
     @State var isFinishingSession = false
-    @State var finishSessionTask: Task<Void, Never>?
     @State var sessionStorageError: String?
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSearch = false
@@ -60,7 +59,7 @@ struct RootTabView: View {
     @State private var searchQuery = ""
     @State private var healthKitManager: HealthKitManager?
     @State private var planManager: WorkoutPlanManager
-    @State private var summaryData: WorkoutSummaryData?
+    @State var summaryData: WorkoutSummaryData?
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
 
@@ -114,7 +113,6 @@ struct RootTabView: View {
                     showActiveSession = true
                 }
             }
-            .onDisappear { finishSessionTask?.cancel() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { checkpointActiveSession() }
             }
@@ -247,7 +245,9 @@ struct RootTabView: View {
             isPresented: $showStopConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Complete & save") { completeWorkout() }
+            if !hasUnrestoredDraft {
+                Button("Complete & save") { completeWorkout() }
+            }
             Button("Discard workout", role: .destructive) { cancelWorkout() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -273,6 +273,7 @@ struct RootTabView: View {
             return
         }
         betterFit.cancelWorkout()
+        summaryData = nil
         hasUnrestoredDraft = false
         activeWorkoutId = nil
         showActiveSession = false

@@ -6,17 +6,10 @@ extension RootTabView {
     // MARK: - Isolation
 
     var draftScope: String? {
-        // During sign-in, wait for the account's persistence instance to replace
-        // guest persistence before attempting to restore that account's draft.
-        guard isGuest || !(betterFit.persistenceService is LocalPersistenceService) else { return nil }
-        let owner: String
-        if isGuest {
-            owner = "guest"
-        } else if let user {
-            owner = user.id.uuidString
-        } else {
-            return nil
-        }
+        guard let owner = WorkoutDraftStore.ownerScope(
+            isGuest: isGuest, userID: user?.id,
+            usesLocalPersistence: betterFit.persistenceService is LocalPersistenceService
+        ) else { return nil }
         let process = ProcessInfo.processInfo
         if process.arguments.contains("UI_TESTING") {
             guard let testID = process.environment["BETTERFIT_UI_TEST_DRAFT_ID"],
@@ -72,8 +65,8 @@ extension RootTabView {
     func restoreActiveSession() async {
         if loadedDraftScope != draftScope {
             if loadedDraftScope != nil {
-                finishSessionTask?.cancel()
                 betterFit.cancelWorkout()
+                summaryData = nil
                 activeWorkoutId = nil
                 hasUnrestoredDraft = false
                 showActiveSession = false
@@ -121,32 +114,36 @@ extension RootTabView {
     // MARK: - Completion
 
     func finishActiveSession() {
-        guard !isFinishingSession, var workout = checkpointWorkout() else { return }
+        guard !isFinishingSession else { return }
+        guard !hasUnrestoredDraft, loadedDraftScope == draftScope,
+              WorkoutDraftStore.ownerScope(
+                isGuest: isGuest, userID: user?.id,
+                usesLocalPersistence: betterFit.persistenceService is LocalPersistenceService
+              ) != nil,
+              var workout = checkpointWorkout() else {
+            summaryData = nil
+            return
+        }
         checkpointActiveSession()
         workout.isCompleted = true
         workout.duration = Date.now.timeIntervalSince(workout.date)
         let store = draftStore
-        let scope = draftScope
         isFinishingSession = true
-        finishSessionTask = Task { @MainActor in
-            defer { isFinishingSession = false }
-            do {
-                guard !Task.isCancelled else { return }
-                guard !Task.isCancelled, loadedDraftScope == scope,
-                      betterFit.getActiveWorkout()?.id == workout.id else { return }
-                // Completion stages the workout before changing session state.
-                // A failed stage must leave both the session and draft intact.
-                guard betterFit.completeWorkout(workout) else {
-                    sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
-                    return
-                }
-                activeWorkoutId = nil
-                showActiveSession = false
-                NotificationCenter.default.post(name: .workoutCompleted, object: nil)
-                try store?.clear()
-            } catch {
-                sessionStorageError = "Your workout could not be fully saved. Please try again."
-            }
+        defer { isFinishingSession = false }
+        // Staging is synchronous. Clear any queued success summary before
+        // returning on failure, while retaining the active session and draft.
+        guard betterFit.completeWorkout(workout) else {
+            summaryData = nil
+            sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
+            return
+        }
+        activeWorkoutId = nil
+        showActiveSession = false
+        NotificationCenter.default.post(name: .workoutCompleted, object: nil)
+        do {
+            try store?.clear()
+        } catch {
+            sessionStorageError = "Your workout was saved, but its recovery checkpoint could not be removed."
         }
     }
 }
