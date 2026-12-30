@@ -18,6 +18,23 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(streak.longestStreak, 2)
     }
 
+    func testSameDayUploadsKeepLatestTimestampAndAdvanceOnceAcrossMidnight() throws {
+        let calendar = Calendar.current
+        let morning = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 9)))
+        let evening = try XCTUnwrap(calendar.date(byAdding: .hour, value: 10, to: morning))
+        let nextMorning = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: morning))
+        var streak = Streak()
+        for date in [morning, evening, morning, evening, morning] {
+            streak.updateWithWorkout(date: date)
+        }
+        XCTAssertEqual(streak.lastWorkoutDate, evening)
+        XCTAssertEqual(streak.currentStreak, 1)
+        streak.updateWithWorkout(date: nextMorning)
+        XCTAssertEqual(streak.lastWorkoutDate, nextMorning)
+        XCTAssertEqual(streak.currentStreak, 2)
+        XCTAssertEqual(streak.longestStreak, 2)
+    }
+
     func testStreakBreak() {
         var streak = Streak()
 

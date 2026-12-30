@@ -137,6 +137,62 @@ extension WorkoutDraftRestorationTests {
     }
 
     @MainActor
+    func testOlderScopedUploadCannotRewindAnotherDevicesStreak() async throws {
+        let stub = SupabaseStub()
+        let first = try await service(stub)
+        let second = SupabasePersistenceService(
+            supabaseClient: try await stub.client(userID: owner),
+            storageRoot: root.appendingPathComponent("second"))
+        // Anchor the middle day to today so startup does not expire the saved streak.
+        let calendar = Calendar.current
+        let middle = calendar.startOfDay(for: Date()).addingTimeInterval(3600 * 12)
+        let earlier = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: middle))
+        let later = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: middle))
+        func finish(_ date: Date) -> Workout {
+            var workout = draft.workout
+            workout.date = date
+            workout.isCompleted = true
+            workout.tracksSets = true
+            return workout
+        }
+        let offline = finish(earlier)
+        try first.stage(offline, workoutDraftScope: scope, firstCredit: true)
+        try await second.saveWorkout(finish(middle))
+        try await second.saveUserProfile(UserProfile(
+            username: "Synthetic", currentStreak: 3, longestStreak: 8, totalWorkouts: 40))
+        try await second.saveStreakData(currentStreak: 3, longestStreak: 8, lastWorkoutDate: middle)
+
+        func check(_ app: BetterFit, date: Date, current: Int, total: Int) async throws {
+            let saved = try await second.getStreakData()
+            let profile = try await second.getUserProfile()
+            XCTAssertEqual(saved.lastWorkoutDate, date)
+            XCTAssertEqual(saved.currentStreak, current)
+            XCTAssertEqual(saved.longestStreak, 8)
+            XCTAssertEqual(profile?.totalWorkouts, total)
+            XCTAssertEqual(app.socialManager.getLastWorkoutDate(), date)
+            XCTAssertEqual(app.socialManager.getCurrentStreak(), current)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), 8)
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, total)
+        }
+        let retry = BetterFit(persistenceService: first)
+        await retry.initialLoad?.value
+        try await check(retry, date: middle, current: 3, total: 41)
+        let resumed = BetterFit(persistenceService: try await service(stub))
+        await resumed.initialLoad?.value
+        try await check(resumed, date: middle, current: 3, total: 41)
+        XCTAssertTrue(resumed.completeWorkout(offline, saveToHealthKit: false, workoutDraftScope: scope))
+        XCTAssertTrue(resumed.completeWorkout(finish(later), saveToHealthKit: false, workoutDraftScope: scope))
+        for _ in 0..<200 {
+            if stub.finishedWrites >= 2 { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await check(resumed, date: later, current: 4, total: 42)
+        let relaunched = BetterFit(persistenceService: try await service(stub))
+        await relaunched.initialLoad?.value
+        try await check(relaunched, date: later, current: 4, total: 42)
+    }
+
+    @MainActor
     func testStagedCreditSurvivesExitBeforeJournalWrite() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub)

@@ -3,6 +3,62 @@ import Testing
 
 @testable import BetterFit
 
+// MARK: - Out-of-order uploads
+
+extension AsyncPersistenceLoadTests {
+    @Test func delayedUploadCreditsTotalWithoutRewindingStreak() async throws {
+        let calendar = Calendar.current
+        // Keep Tuesday within the active streak window regardless of the test run date.
+        let tuesday = try #require(calendar.nextDate(
+            after: Date(), matching: DateComponents(hour: 18, weekday: 3), matchingPolicy: .nextTime
+        ))
+        var monday = remoteWorkout()
+        monday.date = try #require(calendar.date(byAdding: .hour, value: -34, to: tuesday))
+        var wednesday = remoteWorkout()
+        wednesday.date = try #require(calendar.date(byAdding: .hour, value: 14, to: tuesday))
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        let offline = try await launch(store)
+        store.failure = "rejected"
+        _ = try await finish(monday, app: offline, store: store)
+        #expect(store.profile.totalWorkouts == 40)
+
+        // A second device saved Tuesday before Monday's upload could succeed.
+        store.failure = nil
+        store.streak = Streak(currentStreak: 3, longestStreak: 20, lastWorkoutDate: tuesday)
+        store.profile.currentStreak = 3
+        store.profile.totalWorkouts = 41
+        let retry = try await launch(store)
+        _ = try await finish(monday, app: retry, store: store)
+        #expect(store.streak.lastWorkoutDate == tuesday)
+        #expect(store.streak.currentStreak == 3)
+        #expect(store.streak.longestStreak == 20)
+        #expect(store.profile.totalWorkouts == 42)
+
+        let restored = try await launch(store)
+        #expect(restored.socialManager.getLastWorkoutDate() == tuesday)
+        #expect(restored.socialManager.getCurrentStreak() == 3)
+        #expect(restored.socialManager.getLongestStreak() == 20)
+        _ = try await finish(monday, app: restored, store: store)
+        #expect(store.profile.totalWorkouts == 42)
+        _ = try await finish(wednesday, app: restored, store: store)
+        let next = try await launch(store)
+        #expect(next.socialManager.getLastWorkoutDate() == wednesday.date)
+        #expect(next.socialManager.getCurrentStreak() == 4)
+        #expect(next.socialManager.getLongestStreak() == 20)
+        #expect(next.socialManager.getUserProfile().totalWorkouts == 43)
+    }
+}
+
 // MARK: - Cross-device profile credit
 
 extension AsyncPersistenceLoadTests {
