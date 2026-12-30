@@ -2,6 +2,13 @@ import Foundation
 
 /// Atomic, account-scoped checkpoints. Does not read or modify workout history.
 public struct WorkoutDraftStore {
+    /// Reject transient sign-in/sign-out states until storage matches its owner.
+    public static func ownerScope(isGuest: Bool, userID: UUID?, usesLocalPersistence: Bool) -> String? {
+        guard isGuest == usesLocalPersistence else { return nil }
+        if isGuest { return "guest" }
+        return userID?.uuidString
+    }
+
     public enum StoreError: Error {
         case invalidCheckpoint
     }

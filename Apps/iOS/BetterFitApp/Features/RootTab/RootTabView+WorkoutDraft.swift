@@ -6,17 +6,10 @@ extension RootTabView {
     // MARK: - Isolation
 
     var draftScope: String? {
-        // During sign-in, wait for the account's persistence instance to replace
-        // guest persistence before attempting to restore that account's draft.
-        guard isGuest || !(betterFit.persistenceService is LocalPersistenceService) else { return nil }
-        let owner: String
-        if isGuest {
-            owner = "guest"
-        } else if let user {
-            owner = user.id.uuidString
-        } else {
-            return nil
-        }
+        guard let owner = WorkoutDraftStore.ownerScope(
+            isGuest: isGuest, userID: user?.id,
+            usesLocalPersistence: betterFit.persistenceService is LocalPersistenceService
+        ) else { return nil }
         let process = ProcessInfo.processInfo
         if process.arguments.contains("UI_TESTING") {
             guard let testID = process.environment["BETTERFIT_UI_TEST_DRAFT_ID"],
@@ -37,7 +30,7 @@ extension RootTabView {
     // MARK: - Checkpointing
 
     func checkpointActiveSession() {
-        guard !isRestoringSession,
+        guard !isRestoringSession, !isFinishingSession,
               let store = draftStore, let workout = checkpointWorkout() else { return }
         do {
             try store.save(WorkoutDraft(
@@ -50,7 +43,7 @@ extension RootTabView {
         }
     }
 
-    func checkpointWorkout() -> Workout? {
+    private func checkpointWorkout() -> Workout? {
         guard var workout = betterFit.getActiveWorkout() else { return nil }
         for index in workout.exercises.indices {
             let exercise = workout.exercises[index]
@@ -73,6 +66,7 @@ extension RootTabView {
         if loadedDraftScope != draftScope {
             if loadedDraftScope != nil {
                 betterFit.cancelWorkout()
+                summaryData = nil
                 activeWorkoutId = nil
                 hasUnrestoredDraft = false
                 showActiveSession = false
@@ -114,6 +108,43 @@ extension RootTabView {
             guard !Task.isCancelled, loadedDraftScope == scope else { return }
             hasUnrestoredDraft = true
             sessionStorageError = "Your unfinished workout could not be restored. Its saved progress has been kept."
+        }
+    }
+
+    // MARK: - Completion
+
+    func finishActiveSession() {
+        guard !isFinishingSession else { return }
+        guard !hasUnrestoredDraft, loadedDraftScope == draftScope,
+              WorkoutDraftStore.ownerScope(
+                isGuest: isGuest, userID: user?.id,
+                usesLocalPersistence: betterFit.persistenceService is LocalPersistenceService
+              ) != nil,
+              var workout = checkpointWorkout() else {
+            summaryData = nil
+            return
+        }
+        checkpointActiveSession()
+        workout.isCompleted = true
+        workout.duration = Date.now.timeIntervalSince(workout.date)
+        let store = draftStore
+        isFinishingSession = true
+        defer { isFinishingSession = false }
+        // Staging is synchronous. Clear any queued success summary before
+        // returning on failure, while retaining the active session and draft.
+        guard betterFit.completeWorkout(workout) else {
+            summaryData = nil
+            sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
+            return
+        }
+        planManager.markDayCompleted(for: workout)
+        activeWorkoutId = nil
+        showActiveSession = false
+        NotificationCenter.default.post(name: .workoutCompleted, object: nil)
+        do {
+            try store?.clear()
+        } catch {
+            sessionStorageError = "Your workout was saved, but its recovery checkpoint could not be removed."
         }
     }
 }

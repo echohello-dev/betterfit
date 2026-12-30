@@ -4,6 +4,16 @@ import Testing
 import BetterFit
 
 struct WorkoutDraftStoreTests {
+    @Test func ownerScopeRejectsBothDirectionsOfAuthenticationTransition() {
+        let userID = UUID()
+        #expect(WorkoutDraftStore.ownerScope(isGuest: true, userID: nil, usesLocalPersistence: true) == "guest")
+        #expect(WorkoutDraftStore.ownerScope(isGuest: false, userID: userID, usesLocalPersistence: false)
+            == userID.uuidString)
+        #expect(WorkoutDraftStore.ownerScope(isGuest: true, userID: userID, usesLocalPersistence: false) == nil)
+        #expect(WorkoutDraftStore.ownerScope(isGuest: false, userID: userID, usesLocalPersistence: true) == nil)
+        #expect(WorkoutDraftStore.ownerScope(isGuest: false, userID: nil, usesLocalPersistence: false) == nil)
+    }
+
     private func directory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }

@@ -321,6 +321,8 @@ rest deadline. `WorkoutDraftStore(directory:scope:)` atomically saves and loads
 one checkpoint per scope, independently of completed history. Callers must use
 distinct scopes for accounts, guests, demo mode and tests. The stored scope is
 checked again on load; filenames alone do not establish ownership.
+`ownerScope(isGuest:userID:usesLocalPersistence:)` rejects sign-in and sign-out
+transitions where the selected identity does not yet match its persistence type.
 
 `save(_:)` rejects completed workouts and invalid set values without replacing
 the previous checkpoint. `load(completedWorkoutIDs:)` removes and returns nil

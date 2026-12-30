@@ -204,15 +204,24 @@ final class SupabasePersistenceTests: XCTestCase {
         await app.initialLoad?.value
         let workout = Workout(name: "Session")
         app.startWorkout(workout)
+        let drafts = WorkoutDraftStore(directory: root.appendingPathExtension("drafts"), scope: alice.uuidString)
+        defer { try? drafts.clear() }
+        let draft = WorkoutDraft(workout: workout)
+        try drafts.save(draft)
+        var completedWorkout = workout
+        completedWorkout.isCompleted = true
         try Data().write(to: root)
-        XCTAssertFalse(app.completeWorkout(workout, saveToHealthKit: false))
+        XCTAssertFalse(app.completeWorkout(completedWorkout, saveToHealthKit: false))
         XCTAssertTrue(app.getWorkoutHistory().isEmpty)
         XCTAssertEqual(app.getActiveWorkout()?.id, workout.id)
+        XCTAssertEqual(try drafts.load(), draft)
         try FileManager.default.removeItem(at: root)
         stub.fail("workouts")
-        XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
-        XCTAssertEqual(cloud.pendingWorkouts(), [workout])
+        XCTAssertTrue(app.completeWorkout(completedWorkout, saveToHealthKit: false))
+        XCTAssertEqual(cloud.pendingWorkouts(), [completedWorkout])
         XCTAssertNil(app.getActiveWorkout())
+        let stagedIDs = Set(cloud.pendingWorkouts().filter(\.isCompleted).map(\.id))
+        XCTAssertNil(try drafts.load(completedWorkoutIDs: stagedIDs))
     }
 
     func testHistoryFailureDoesNotBlockProfileOrRecovery() async throws {
