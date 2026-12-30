@@ -11,12 +11,15 @@ final class SupabaseStub: @unchecked Sendable {
     private var tables: [String: [[String: Any]]] = [:]
     private var legacySchema = false
     private var failingTables: Set<String> = []
+    private var disconnectedTables: Set<String> = []
     let host = "\(UUID().uuidString.lowercased()).invalid"
 
     init() { StubProtocol.register(self, host: host) }
 
     func useLegacySchema(_ enabled: Bool) { lock.withLock { legacySchema = enabled } }
     func fail(_ tables: String...) { lock.withLock { failingTables = Set(tables) } }
+    func disconnect(_ tables: String...) { lock.withLock { disconnectedTables = Set(tables) } }
+    fileprivate func isDisconnected(_ table: String) -> Bool { lock.withLock { disconnectedTables.contains(table) } }
     func recover() { lock.withLock { failingTables = [] } }
     func rows(_ table: String) -> [[String: Any]] { lock.withLock { tables[table] ?? [] } }
     func insert(_ row: [String: Any], into table: String) {
@@ -124,6 +127,10 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
         }
         let url = request.url!
         let stub = Self.lock.withLock { Self.stubs[url.host!] }!
+        if stub.isDisconnected(url.lastPathComponent) {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let (status, data) = stub.respond(to: request, body: body)
         let response = HTTPURLResponse(
             url: url, statusCode: status, httpVersion: nil, headerFields: nil)!

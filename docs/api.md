@@ -34,7 +34,10 @@ Starts a workout and enables auto-tracking.
 
 ##### `completeWorkout(_:)`
 ```swift
-public func completeWorkout(_ workout: Workout)
+@discardableResult
+public func completeWorkout(
+    _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
+) -> Bool
 ```
 Completes a workout, updating history, recovery, streaks, and AI analysis.
 
@@ -337,6 +340,21 @@ Restoration checks synchronous completed history, including locally staged cloud
 workouts, before remote access, then unions those IDs with remote completions.
 An offline relaunch can therefore remove a staged completion's leftover draft
 without querying the server or offering the completed workout again.
+
+`loadForRestoration(localCompletedWorkoutIDs:allowOfflineResume:fetchHistory:)`
+validates the local checkpoint and completion evidence before accessing history,
+and rechecks local evidence and task cancellation afterwards. Cloud callers may
+opt into resume on recognised connectivity failures only. Local corruption,
+authentication failures, server errors and cancellation remain errors.
+
+The iOS host passes `workoutDraftScope` to `completeWorkout` when a checkpoint
+exists. Cloud staging records carry that scope until upload or checkpoint
+cleanup. Successful upload retains only a scoped UUID marker before removing
+staging, protecting the interval before checkpoint cleanup without retaining
+another workout payload. After removing the checkpoint, callers acknowledge it
+with `acknowledgeWorkoutDraftCleared(for:draftScope:)`. This clears the marker
+and disables protection on still-pending records so later upload cannot recreate
+it. An absent checkpoint is also acknowledged after account validation.
 
 ### `WorkoutTemplate`
 

@@ -64,6 +64,7 @@ extension RootTabView {
     @MainActor
     func restoreActiveSession() async {
         if loadedDraftScope != draftScope {
+            isRestoringSession = false
             if loadedDraftScope != nil {
                 betterFit.cancelWorkout()
                 summaryData = nil
@@ -79,21 +80,26 @@ extension RootTabView {
         isRestoringSession = true
         defer { if loadedDraftScope == scope { isRestoringSession = false } }
         do {
-            // Staged cloud completions are hydrated synchronously, even offline.
-            // Remove their leftover drafts before attempting any remote access.
-            let localCompletedIDs = Set(betterFit.getWorkoutHistory().filter(\.isCompleted).map(\.id))
-            guard try store.load(completedWorkoutIDs: localCompletedIDs) != nil else {
-                hasUnrestoredDraft = false
-                sessionStorageError = nil
-                return
-            }
             hasUnrestoredDraft = true
-            let history = try await betterFit.persistenceService.getWorkouts()
-            guard !Task.isCancelled, loadedDraftScope == scope else { return }
-            // A process may terminate after history is saved but before clearing
-            // its checkpoint. Never offer that workout for completion again.
-            let completedIDs = localCompletedIDs.union(history.filter(\.isCompleted).map(\.id))
-            guard let draft = try store.load(completedWorkoutIDs: completedIDs) else {
+            let persistence = betterFit.persistenceService
+            let cloud = persistence as? SupabasePersistenceService
+            let ownerID = user?.id
+            let restored = try await store.loadForRestoration(
+                localCompletedWorkoutIDs: {
+                    var ids = Set(betterFit.getWorkoutHistory().filter(\.isCompleted).map(\.id))
+                    if let cloud {
+                        guard let ownerID else { throw SupabasePersistenceService.PersistenceError.notAuthenticated }
+                        guard let scope else { throw SupabasePersistenceService.PersistenceError.notAuthenticated }
+                        ids.formUnion(try cloud.locallyCompletedWorkoutIDs(for: ownerID, draftScope: scope))
+                    }
+                    return ids
+                },
+                allowOfflineResume: cloud != nil,
+                fetchHistory: { try await persistence.getWorkouts() }
+            )
+            guard !Task.isCancelled, loadedDraftScope == scope, draftScope == scope else { return }
+            guard let draft = restored else {
+                try acknowledgeClearedDraft(scope: scope)
                 hasUnrestoredDraft = false
                 sessionStorageError = nil
                 return
@@ -138,7 +144,7 @@ extension RootTabView {
         defer { isFinishingSession = false }
         // Staging is synchronous. Clear any queued success summary before
         // returning on failure, while retaining the active session and draft.
-        guard betterFit.completeWorkout(workout) else {
+        guard betterFit.completeWorkout(workout, workoutDraftScope: store == nil ? nil : draftScope) else {
             summaryData = nil
             sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
             return
@@ -150,9 +156,16 @@ extension RootTabView {
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
         do {
             try store?.clear()
+            try acknowledgeClearedDraft(scope: draftScope)
         } catch {
             sessionStorageError = "Your workout was saved, but its recovery checkpoint could not be removed."
         }
+    }
+
+    func acknowledgeClearedDraft(scope: String?) throws {
+        guard let scope, let cloud = betterFit.persistenceService as? SupabasePersistenceService else { return }
+        guard let user else { throw SupabasePersistenceService.PersistenceError.notAuthenticated }
+        try cloud.acknowledgeWorkoutDraftCleared(for: user.id, draftScope: scope)
     }
 }
 
