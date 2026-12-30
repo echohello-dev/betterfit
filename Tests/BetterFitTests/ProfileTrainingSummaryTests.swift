@@ -200,6 +200,38 @@ struct ProfileTrainingSummaryTests {
         #expect(summary.yearSummaryText == "2 workouts logged. Keep the run going.")
     }
 
+    @Test func guestHistoryIsSeparateFromDemoAndSurvivesReopening() async throws {
+        let demoName = "test.demo.\(UUID())"
+        let guestName = "test.guest.\(UUID())"
+        let demoDefaults = try #require(UserDefaults(suiteName: demoName))
+        let guestDefaults = try #require(UserDefaults(suiteName: guestName))
+        defer {
+            demoDefaults.removePersistentDomain(forName: demoName)
+            guestDefaults.removePersistentDomain(forName: guestName)
+        }
+        let demo = LocalPersistenceService(userDefaults: demoDefaults)
+        let guest = LocalPersistenceService(userDefaults: guestDefaults)
+        let squat = Exercise(name: "Squat", equipmentRequired: .bodyweight, muscleGroups: [.quads])
+        let movement = WorkoutExercise(exercise: squat, sets: [ExerciseSet(reps: 8, weight: 0, isCompleted: true)])
+        try await demo.saveWorkout(Workout(name: "Push A", exercises: [movement], date: now, isCompleted: true))
+        let fresh = try await guest.getWorkouts()
+        #expect(FrequentWorkoutEntry.from(workouts: fresh).isEmpty)
+        #expect(fresh.isEmpty)
+
+        let workout = Workout(name: "Guest session", exercises: [movement], date: now, isCompleted: true)
+        try await guest.saveWorkout(workout)
+        let reopened = try #require(UserDefaults(suiteName: guestName))
+        let history = try await LocalPersistenceService(userDefaults: reopened).getWorkouts()
+        let entries = FrequentWorkoutEntry.from(workouts: history)
+        #expect(entries.map(\.name) == ["Guest session"])
+        let summary = ProfileTrainingSummary(
+            workouts: history, currentStreak: 1, longestStreak: 1, personalRecords: [], now: now, calendar: calendar
+        )
+        #expect(summary.totalWorkouts == 1)
+        let demoHistory = try await demo.getWorkouts()
+        #expect(demoHistory.map(\.name) == ["Push A"])
+    }
+
     @Test func frequentWorkoutsAggregateRealHistoryByCountAndRecency() throws {
         let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: now))
         let threeDaysAgo = try #require(calendar.date(byAdding: .day, value: -3, to: now))

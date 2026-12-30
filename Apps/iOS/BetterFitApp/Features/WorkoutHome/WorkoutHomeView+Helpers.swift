@@ -111,11 +111,6 @@ extension WorkoutHomeView {
             workoutType = compatible.isEmpty ? nil : fallbackType
             sessionName = compatible.isEmpty ? "Today's session" : "\(fallbackType.rawValue) Day"
         }
-
-        // Seed demo history once only in explicit demo mode.
-        if isDemoModeActive {
-            seedLightDemoIfNeeded()
-        }
     }
 
     /// Saves today's session, keeping its length target unless a new one is given.
@@ -201,32 +196,6 @@ extension WorkoutHomeView {
             exercises = Array(exercises.prefix(5))
             persistExercises(targetMinutes: planManager?.configuredDurationMinutes.map { min($0, 30) })
         }
-    }
-
-    func seedLightDemoIfNeeded() {
-        // Only seed if history is empty — avoid fighting real data
-        guard betterFit.getWorkoutHistory().isEmpty else { return }
-        let demo = Workout(
-            name: "Push A",
-            exercises: [
-                WorkoutExercise(
-                    exercise: Exercise(
-                        name: "Bench press",
-                        equipmentRequired: .barbell,
-                        muscleGroups: [.chest, .triceps]
-                    ),
-                    sets: [
-                        ExerciseSet(reps: 8, weight: 60, isCompleted: true),
-                        ExerciseSet(reps: 8, weight: 60, isCompleted: true),
-                        ExerciseSet(reps: 6, weight: 65, isCompleted: true),
-                    ]
-                )
-            ],
-            date: Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date(),
-            duration: 48 * 60,
-            isCompleted: true
-        )
-        betterFit.completeWorkout(demo, saveToHealthKit: false)
     }
 
     // MARK: - Demo data

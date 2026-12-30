@@ -27,8 +27,9 @@ struct BetterFitApp: App {
         let testOnboardingID = args.contains("UI_TESTING")
             ? ProcessInfo.processInfo.environment["BETTERFIT_UI_TEST_ONBOARDING_ID"] : nil
         self.testOnboardingID = testOnboardingID
-        let setupDefaults = testOnboardingID.flatMap { UserDefaults(suiteName: "BetterFit.onboarding.\($0)") }
-            ?? .standard
+        let suiteName = testOnboardingID.map { "BetterFit.onboarding.\($0)" }
+            ?? (args.contains("DEMO_MODE") ? "BetterFit.demo" : nil)
+        let setupDefaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         self.setupDefaults = setupDefaults
         self.gymStore = GymProfileStore(defaults: setupDefaults)
         _hasCompletedOnboarding = AppStorage(wrappedValue: false, "hasCompletedOnboarding", store: setupDefaults)
@@ -141,7 +142,7 @@ struct BetterFitApp: App {
     // MARK: - BetterFit Initialization
 
     private func initializeBetterFitWithLocalPersistence() {
-        let localPersistence = LocalPersistenceService()
+        let localPersistence = LocalPersistenceService(userDefaults: setupDefaults)
         initializeBetterFit(persistenceService: localPersistence)
     }
 
