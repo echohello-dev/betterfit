@@ -41,9 +41,15 @@ extension ActiveSessionView {
         let cleaned = trimmed.replacingOccurrences(of: ",", with: ".")
         guard cleaned.allSatisfy({ ("0"..."9").contains($0) || $0 == "." }),
               let value = Double(cleaned), value.isFinite, value >= 0 else { return fallback }
-        if let fallback, displayLoad(fallback) == trimmed { return fallback }
         let kilograms = WeightUnitSetting.kg.convert(value, from: weightUnit)
-        return kilograms.isFinite ? kilograms : fallback
+        // Whole-number displays use Int. Validate both units before formatting,
+        // including a later switch from kilograms to pounds.
+        guard WeightUnitSetting.allCases.allSatisfy({ unit in
+            let displayed = unit.convert(kilograms, from: .kg)
+            return displayed.isFinite && displayed >= 0 && displayed < Double(Int.max)
+        }) else { return fallback }
+        if let fallback, displayLoad(fallback) == trimmed { return fallback }
+        return kilograms
     }
 
     func parseReps(_ raw: String, fallback: Int?) -> Int? {

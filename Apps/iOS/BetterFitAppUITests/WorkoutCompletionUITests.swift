@@ -1,6 +1,43 @@
 import XCTest
 
 final class WorkoutCompletionUITests: XCTestCase {
+    func testOversizedKilogramInputPreservesLastValidWeight() throws {
+        try assertOversizedWeightIsRejected(unit: "kg")
+    }
+
+    func testOversizedPoundInputPreservesLastValidWeight() throws {
+        try assertOversizedWeightIsRejected(unit: "lbs")
+    }
+
+    private func assertOversizedWeightIsRejected(unit: String) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE", "-betterfit.settings.weightUnit", unit]
+        app.launch()
+        defer { app.terminate() }
+
+        startLegsWorkout(in: app)
+        let load = app.textFields["session-set-load-0"]
+        app.scrollInWorkout(to: load)
+        XCTAssertTrue(app.staticTexts[unit].firstMatch.exists)
+        let original = try XCTUnwrap(load.value as? String)
+
+        // The first value exceeds Int.max directly. The second fits in kg
+        // but exceeds the display range after conversion to pounds.
+        let boundary = unit == "kg" ? "5000000000000000000" : "9223372036854775808"
+        for input in ["9999999999999999999", boundary] {
+            load.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            load.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + input)
+            app.buttons["Insights"].tap()
+            app.buttons["Back to plan"].tap()
+            let resume = app.buttons["Resume workout"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 5))
+            resume.tap()
+            app.scrollInWorkout(to: load)
+            XCTAssertEqual(load.value as? String, original)
+        }
+    }
+
     func testInvalidSetInputPreservesValuesAcrossMinimisingWorkout() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
