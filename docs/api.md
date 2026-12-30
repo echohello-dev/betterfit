@@ -333,6 +333,10 @@ and offers Resume after relaunch; raw text still being typed is not checkpointed
 Finishing uses `BetterFit.completeWorkout(_:)` as the single staging gate. A false
 result keeps the active session and checkpoint for retry; the host clears the
 checkpoint and announces completion only after a true result.
+Restoration checks synchronous completed history, including locally staged cloud
+workouts, before remote access, then unions those IDs with remote completions.
+An offline relaunch can therefore remove a staged completion's leftover draft
+without querying the server or offering the completed workout again.
 
 ### `WorkoutTemplate`
 

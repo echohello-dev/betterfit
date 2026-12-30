@@ -224,6 +224,29 @@ final class SupabasePersistenceTests: XCTestCase {
         XCTAssertNil(try drafts.load(completedWorkoutIDs: stagedIDs))
     }
 
+    func testOfflineRelaunchClearsDraftUsingSynchronouslyStagedCompletion() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        let workout = Workout(name: "Offline session")
+        let drafts = WorkoutDraftStore(directory: root.appendingPathExtension("drafts"), scope: alice.uuidString)
+        defer { try? drafts.clear() }
+        try drafts.save(WorkoutDraft(workout: workout))
+        var completed = workout
+        completed.isCompleted = true
+        stub.fail("workouts")
+        XCTAssertTrue(app.completeWorkout(completed, saveToHealthKit: false))
+
+        let relaunched = BetterFit(persistenceService: try await service(stub, alice))
+        // Do not await initialLoad or call remote history before checking drafts.
+        let completedIDs = Set(relaunched.getWorkoutHistory().filter(\.isCompleted).map(\.id))
+        XCTAssertEqual(completedIDs, [workout.id])
+        XCTAssertNil(try drafts.load(completedWorkoutIDs: completedIDs))
+        XCTAssertNil(try drafts.load())
+        await relaunched.initialLoad?.value
+    }
+
     func testHistoryFailureDoesNotBlockProfileOrRecovery() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub, alice)

@@ -79,8 +79,12 @@ extension RootTabView {
         isRestoringSession = true
         defer { if loadedDraftScope == scope { isRestoringSession = false } }
         do {
-            guard try store.load() != nil else {
+            // Staged cloud completions are hydrated synchronously, even offline.
+            // Remove their leftover drafts before attempting any remote access.
+            let localCompletedIDs = Set(betterFit.getWorkoutHistory().filter(\.isCompleted).map(\.id))
+            guard try store.load(completedWorkoutIDs: localCompletedIDs) != nil else {
                 hasUnrestoredDraft = false
+                sessionStorageError = nil
                 return
             }
             hasUnrestoredDraft = true
@@ -88,9 +92,10 @@ extension RootTabView {
             guard !Task.isCancelled, loadedDraftScope == scope else { return }
             // A process may terminate after history is saved but before clearing
             // its checkpoint. Never offer that workout for completion again.
-            let completedIDs = Set(history.filter(\.isCompleted).map(\.id))
+            let completedIDs = localCompletedIDs.union(history.filter(\.isCompleted).map(\.id))
             guard let draft = try store.load(completedWorkoutIDs: completedIDs) else {
                 hasUnrestoredDraft = false
+                sessionStorageError = nil
                 return
             }
             let state = ActiveSessionState()
@@ -103,6 +108,7 @@ extension RootTabView {
             betterFit.startWorkout(draft.workout)
             activeWorkoutId = draft.workout.id
             hasUnrestoredDraft = false
+            sessionStorageError = nil
             // The existing Resume workout control offers explicit resumption.
         } catch {
             guard !Task.isCancelled, loadedDraftScope == scope else { return }
@@ -139,6 +145,7 @@ extension RootTabView {
         }
         planManager.markDayCompleted(for: workout)
         activeWorkoutId = nil
+        sessionStorageError = nil
         showActiveSession = false
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
         do {
