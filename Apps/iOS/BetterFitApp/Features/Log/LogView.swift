@@ -29,7 +29,7 @@ struct LogView: View {
     }
 
     private var trainedSessions: [Workout] {
-        history.filter { $0.completedSetCount > 0 }
+        history.filter(\.earnsTrainingCredit)
     }
 
     private var streakDates: Set<Date> {

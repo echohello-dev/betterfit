@@ -156,7 +156,10 @@ enum WorkoutLogFormatting {
         if completedSets > 0 {
             parts.append(completedExercises == 1 ? "1 exercise" : "\(completedExercises) exercises")
             parts.append(completedSets == 1 ? "1 set" : "\(completedSets) sets")
-        } else {
+        } else if !workout.isSetBasedSession, !workout.exercises.isEmpty {
+            let count = workout.exercises.count
+            parts.append(count == 1 ? "1 exercise" : "\(count) exercises")
+        } else if workout.isSetBasedSession || parts.isEmpty {
             parts.append("No sets logged")
         }
         return parts.joined(separator: " · ")

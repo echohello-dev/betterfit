@@ -286,6 +286,7 @@ struct RootTabView: View {
             }
             return
         }
+        planManager.markDayCompleted(for: workout)
         activeWorkoutId = nil
         showActiveSession = false
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)

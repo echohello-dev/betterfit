@@ -17,8 +17,9 @@ public struct WorkoutHistorySummary {
     public init(workouts: [Workout], now: Date, calendar: Calendar = .current) {
         let today = calendar.startOfDay(for: now)
         let logged = workouts.filter { $0.date <= now }
-        // A session with no logged sets stays in history but is not a training day.
-        let trained = logged.filter { $0.completedSetCount > 0 }
+        // A zero-set set-based session stays in history but is not a training day;
+        // non-set modalities remain credited.
+        let trained = logged.filter(\.earnsTrainingCredit)
         let counts = trained.reduce(into: [Date: Int]()) { days, workout in
             days[calendar.startOfDay(for: workout.date), default: 0] += 1
         }
