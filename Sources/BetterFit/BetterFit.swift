@@ -100,11 +100,20 @@ public class BetterFit {
 
     /// Load persisted data from storage
     private func loadPersistedData() async {
+        var didLoadWorkouts = false
+        var didUpdateStreak = false
+        var persistedWorkouts: [Workout] = []
+
         do {
             // Load workout history
-            let persistedWorkouts = try await persistenceService.getWorkouts()
+            persistedWorkouts = try await persistenceService.getWorkouts()
             mergePersistedWorkouts(persistedWorkouts)
+            didLoadWorkouts = true
+        } catch {
+            print("Failed to load persisted workouts: \(error)")
+        }
 
+        do {
             // Load user profile
             if let profile = try await persistenceService.getUserProfile() {
                 socialManager.updateUserProfile(profile)
@@ -113,7 +122,19 @@ public class BetterFit {
             // Load streak data
             let streakData = try await persistenceService.getStreakData()
             restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
+            didUpdateStreak = true
+        } catch {
+            print("Failed to load persisted profile or streak: \(error)")
+            if didLoadWorkouts {
+                restoreStreak((0, 0, nil), fallbackWorkouts: persistedWorkouts)
+            }
+        }
 
+        if didLoadWorkouts || didUpdateStreak {
+            notifyHistoryDidChange()
+        }
+
+        do {
             // Load active plan
             if let activePlan = try await persistenceService.getActivePlan() {
                 planManager.updatePlan(activePlan)
@@ -130,10 +151,8 @@ public class BetterFit {
                 // Update body map with recovery data (implementation depends on BodyMapManager API)
                 // bodyMapManager.setRecovery(recovery)
             }
-
-            notifyHistoryDidChange()
         } catch {
-            print("Failed to load persisted data: \(error)")
+            print("Failed to load persisted plan or templates: \(error)")
         }
     }
 
