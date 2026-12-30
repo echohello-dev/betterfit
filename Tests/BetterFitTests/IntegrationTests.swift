@@ -329,6 +329,40 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(history.count, 1)
     }
 
+    func testRepeatedFinishAcrossLocalRelaunchCreditsOnlyDistinctWorkouts() {
+        let exercise = Exercise(name: "Bench press", equipmentRequired: .barbell, muscleGroups: [.chest])
+        let logged = ExerciseSet(reps: 13, weight: 22.5, isCompleted: true)
+        let first = Workout(
+            name: "Push", exercises: [WorkoutExercise(exercise: exercise, sets: [logged])],
+            duration: 90, isCompleted: true, tracksSets: true
+        )
+        let second = Workout(name: first.name, exercises: first.exercises, date: first.date,
+                             duration: 90, isCompleted: true, tracksSets: true)
+
+        func verify(_ app: BetterFit, ids: Set<UUID>, line: UInt = #line) {
+            let history = app.getWorkoutHistory()
+            let weekly = WeeklyTargetsSummary(workouts: history, now: first.date)
+            XCTAssertEqual(history.count, ids.count, line: line)
+            XCTAssertEqual(Set(history.map(\.id)), ids, line: line)
+            XCTAssertEqual(weekly.workoutsDone, ids.count, line: line)
+            XCTAssertEqual(weekly.weekVolumeKilograms, 292.5 * Double(ids.count), line: line)
+            XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, ids.count, line: line)
+            XCTAssertEqual(app.socialManager.getCurrentStreak(), 1, line: line)
+            XCTAssertEqual(app.socialManager.getLongestStreak(), 1, line: line)
+        }
+
+        let app = BetterFit(persistenceService: persistence)
+        XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
+        XCTAssertTrue(app.completeWorkout(first, saveToHealthKit: false))
+        verify(app, ids: [first.id])
+        let restored = BetterFit(persistenceService: persistence)
+        verify(restored, ids: [first.id])
+        XCTAssertTrue(restored.completeWorkout(first, saveToHealthKit: false))
+        verify(restored, ids: [first.id])
+        XCTAssertTrue(restored.completeWorkout(second, saveToHealthKit: false))
+        verify(BetterFit(persistenceService: persistence), ids: [first.id, second.id])
+    }
+
     func testCompleteWorkoutFlowWithPersistence() async throws {
         let betterFit = BetterFit(persistenceService: persistence)
 
