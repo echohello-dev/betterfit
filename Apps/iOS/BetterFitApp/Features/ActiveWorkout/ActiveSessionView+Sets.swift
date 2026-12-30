@@ -202,6 +202,7 @@ extension ActiveSessionView {
     // MARK: - Set editing
 
     private func selectSet(we: WorkoutExercise, index: Int) {
+        defer { onCheckpoint?() }
         commitFocusedField()
         session.setIndex = index
         loadDefaults(for: we)
@@ -215,6 +216,7 @@ extension ActiveSessionView {
     }
 
     func updateSet(we: WorkoutExercise, index: Int, load: Double, reps: Int, includeFollowing: Bool = false) {
+        defer { onCheckpoint?() }
         guard !isSetCompleted(we: we, index: index) else { return }
 
         let safeLoad = load
@@ -267,6 +269,7 @@ extension ActiveSessionView {
     }
 
     func markSetCompleted(we: WorkoutExercise, index: Int, load: Double, reps: Int) {
+        defer { onCheckpoint?() }
         var done = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         done.insert(index)
         completedSetIndexes[we.id] = done
@@ -322,6 +325,7 @@ extension ActiveSessionView {
 
     /// Clear (untick) a completed set without removing it from the list.
     func unmarkSet(we: WorkoutExercise, index: Int) {
+        defer { onCheckpoint?() }
         var done = completedSetIndexes[we.id] ?? Set(we.sets.indices.filter { we.sets[$0].isCompleted })
         done.remove(index)
         completedSetIndexes[we.id] = done
@@ -346,6 +350,7 @@ extension ActiveSessionView {
 
     /// Remove the set entirely from this exercise.
     func removeSet(we: WorkoutExercise, index: Int) {
+        defer { onCheckpoint?() }
         guard setCount(for: we) > 1, !isSetCompleted(we: we, index: index) else { return }
         commitFocusedField()
         focusedField = nil
@@ -374,6 +379,7 @@ extension ActiveSessionView {
     }
 
     func addSet(to we: WorkoutExercise) {
+        defer { onCheckpoint?() }
         let wasComplete = loggedCount(for: we) >= setCount(for: we)
         var overrides = session.setOverrides[we.id] ?? defaultSets(for: we)
         overrides.append((weight, reps))

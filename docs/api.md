@@ -314,6 +314,21 @@ public struct Workout: Identifiable, Codable, Equatable
 - `isCompleted: Bool`
 - `templateId: UUID?`
 
+### Unfinished workout checkpoints
+
+`WorkoutDraft` stores an unfinished `Workout`, exercise/set cursor and optional
+rest deadline. `WorkoutDraftStore(directory:scope:)` atomically saves and loads
+one checkpoint per scope, independently of completed history. Callers must use
+distinct scopes for accounts, guests, demo mode and tests. The stored scope is
+checked again on load; filenames alone do not establish ownership.
+
+`save(_:)` rejects completed workouts and invalid set values without replacing
+the previous checkpoint. `load(completedWorkoutIDs:)` removes and returns nil
+for a checkpoint whose workout is already saved as completed. `clear()` removes
+only that scope's checkpoint and is safe to repeat. Storage and decoding errors
+are thrown to the caller. The iOS host checkpoints confirmed edits/logged sets
+and offers Resume after relaunch; raw text still being typed is not checkpointed.
+
 ### `WorkoutTemplate`
 
 Reusable workout template.

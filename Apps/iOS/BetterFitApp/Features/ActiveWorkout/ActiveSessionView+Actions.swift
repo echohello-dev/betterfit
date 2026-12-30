@@ -52,6 +52,7 @@ extension ActiveSessionView {
     }
 
     func jumpTo(_ index: Int) {
+        defer { onCheckpoint?() }
         guard exercises.indices.contains(index) else { return }
         commitFocusedField()
         session.exerciseIndex = index
@@ -65,10 +66,12 @@ extension ActiveSessionView {
     // MARK: - Rest
 
     func startRest() {
+        defer { onCheckpoint?() }
         session.restDeadline = Date.now.addingTimeInterval(TimeInterval(preferredRest))
     }
 
     func stopRest() {
+        defer { onCheckpoint?() }
         session.restDeadline = nil
     }
 
@@ -182,6 +185,7 @@ extension ActiveSessionView {
     }
 
     private func updateExerciseList(_ updatedWorkout: Workout, focus id: UUID?) {
+        defer { onCheckpoint?() }
         let previousID = current?.id
         betterFit?.updateActiveWorkout(updatedWorkout)
         orderedIDs = updatedWorkout.exercises.map(\.id)
