@@ -74,6 +74,7 @@ public class BetterFit {
             let cloud = self.persistenceService as? SupabasePersistenceService
             let pending = cloud?.pendingWorkouts() ?? []
             mergePersistedWorkouts(pending)
+            bodyMapManager.beginRestoration()
             let progress = Task {
                 await loadPersistedData()
                 guard let cloud, !pending.isEmpty else { return }
@@ -149,9 +150,8 @@ public class BetterFit {
         for template in (try? await persistenceService.getTemplates()) ?? [] {
             templateManager.addTemplate(template)
         }
-        if let recovery = try? await persistenceService.getBodyMapRecovery() {
-            bodyMapManager.restore(recovery)
-        }
+        let recovery = try? await persistenceService.getBodyMapRecovery()
+        bodyMapManager.finishRestoration(recovery)
     }
 
     private func mergePersistedWorkouts(_ persistedWorkouts: [Workout]) {
@@ -530,6 +530,8 @@ private extension BetterFit {
     func saveRemoteProgress() async {
         await readMissingProgress()
         await flushPendingProgress()
+        // Avoid persisting provisional activity as its own startup baseline.
+        await initialLoad?.value
         try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
     }
 
