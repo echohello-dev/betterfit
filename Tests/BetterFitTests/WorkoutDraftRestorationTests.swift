@@ -80,6 +80,13 @@ final class WorkoutDraftRestorationTests: XCTestCase {
         XCTAssertNil(try store.load())
         XCTAssertEqual(stub.rows("workouts").count, 1)
 
+        // The same owner/root still resumes a genuinely unfinished ID while
+        // the previous completion marker awaits acknowledgement.
+        let unfinishedControl = draft
+        try store.save(unfinishedControl)
+        let resumedControl = try await restore(relaunched)
+        XCTAssertEqual(resumedControl, unfinishedControl)
+        try store.clear()
         try relaunched.acknowledgeWorkoutDraftCleared(for: owner, draftScope: scope)
         XCTAssertTrue(try relaunched.locallyCompletedWorkoutIDs(for: owner, draftScope: scope).isEmpty)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: accountDirectory.path).isEmpty)
