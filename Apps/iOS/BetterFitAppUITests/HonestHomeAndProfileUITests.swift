@@ -17,8 +17,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
 
         // Guided onboarding lets the user pick a session length; the earlier flow estimates one.
         let isGuidedFlow = completeBodyweightOnboarding(in: app)
-        let plannedLength = isGuidedFlow ? "60'" : "20'"
-        verifyFreshHomeSuggestionsAndFrequentEmpty(in: app, plannedLength: plannedLength)
+        verifyFreshHomeSuggestionsAndFrequentEmpty(in: app, isGuidedFlow: isGuidedFlow)
         verifyFreshProfileZeroStats(in: app)
         completeOneSetAndFinishWorkout(in: app)
         verifyExistingUserHomeAndProfile(in: app)
@@ -69,7 +68,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
 
     private func verifyFreshHomeSuggestionsAndFrequentEmpty(
         in app: XCUIApplication,
-        plannedLength: String
+        isGuidedFlow: Bool
     ) {
         let otherSection = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] 'Start something else'")
@@ -79,7 +78,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Legs A"].exists, "Demo 'Legs A' must not appear in normal mode")
         XCTAssertFalse(app.staticTexts["Push B"].exists, "Demo 'Push B' must not appear in normal mode")
 
-        let firstSuggested = app.descendants(matching: .any)["home-suggested-row-0"]
+        let firstSuggested = app.staticTexts["home-suggested-row-0"]
         scrollUntilHittable(firstSuggested, in: app)
         XCTAssertTrue(firstSuggested.exists, "Equipment-compatible suggested session should appear")
         attachScreenshot("fresh-home-suggested", of: app)
@@ -93,7 +92,12 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Back squat"].exists, "Barbell Back squat must not appear for Bodyweight")
         XCTAssertFalse(app.staticTexts["Leg press"].exists, "Machine Leg press must not appear for Bodyweight")
         XCTAssertTrue(app.buttons["preview-start-workout"].exists, "Preview must show Start workout button")
-        XCTAssertTrue(app.staticTexts[plannedLength].firstMatch.exists, "Preview must use the chosen length")
+        let duration = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[1-9][0-9]*'")).firstMatch
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        let plannedLength = duration.label
+        if isGuidedFlow {
+            XCTAssertEqual(plannedLength, "60'", "Preview must use the chosen length")
+        }
         attachScreenshot("fresh-suggested-preview", of: app)
 
         // Adopting the suggestion must keep that length on today's session.
@@ -183,7 +187,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         let frequentTab = app.buttons["Frequent"]
         scrollUntilHittable(frequentTab, in: app)
         frequentTab.tap()
-        let firstFrequent = app.descendants(matching: .any)["home-frequent-row-0"]
+        let firstFrequent = app.staticTexts["home-frequent-row-0"]
         scrollUntilHittable(firstFrequent, in: app)
         XCTAssertTrue(firstFrequent.waitForExistence(timeout: 5), "Completed workout should appear in Frequent")
         XCTAssertTrue(

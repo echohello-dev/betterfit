@@ -26,6 +26,7 @@ struct BFLedgerRow<Trailing: View>: View {
     var systemImage: String? = nil
     var thumbnail: Image?
     let title: String
+    var titleIdentifier: String?
     var meta: String? = nil
     var dim = false
     var accentEdge = false
@@ -63,6 +64,7 @@ struct BFLedgerRow<Trailing: View>: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
+                    .accessibilityIdentifier(titleIdentifier ?? "", isEnabled: titleIdentifier != nil)
                     .font(BFTypography.bodyEmphasis)
                     .foregroundStyle(BFColors.textPrimary(for: scheme))
                     .lineLimit(2)

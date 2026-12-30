@@ -221,6 +221,7 @@ extension WorkoutHomeView {
                             systemImage: "dumbbell.fill",
                             thumbnail: thumbnail,
                             title: item.name,
+                            titleIdentifier: "home-\(source)-row-\(index)",
                             meta: item.meta,
                             dim: item.dim
                         ) {
@@ -240,7 +241,6 @@ extension WorkoutHomeView {
                             .accessibilityLabel("Start \(item.name)")
                         }
                         .contentShape(Rectangle())
-                        .accessibilityIdentifier("home-\(source)-row-\(index)")
                         .onTapGesture {
                             workoutPreview = item.preview
                         }
