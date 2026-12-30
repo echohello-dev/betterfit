@@ -144,6 +144,18 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Upper Day"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(firstExercise.waitForExistence(timeout: 5))
+
+        app.buttons["Start workout"].tap()
+        let title = app.staticTexts["session-workout-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.value as? String, "Planned for 60 minutes")
+        let elapsed = app.staticTexts["session-elapsed-time"]
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertTrue(elapsed.label.hasPrefix("00:00:"), "Elapsed time started at \(elapsed.label)")
+        let evidence = XCTAttachment(screenshot: app.screenshot())
+        evidence.name = "active-session-after-60-minute-setup"
+        evidence.lifetime = .keepAlways
+        add(evidence)
     }
 
     func testSkippingGymStillRequiresPlanReview() {

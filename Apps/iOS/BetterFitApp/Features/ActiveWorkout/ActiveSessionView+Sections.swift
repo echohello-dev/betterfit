@@ -26,6 +26,8 @@ extension ActiveSessionView {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(workout?.name ?? "Workout")
+                    .accessibilityIdentifier("session-workout-title")
+                    .accessibilityValue(workout?.duration.map { "Planned for \(($0 / 60).formatted()) minutes" } ?? "")
                     .font(BFTypography.headline)
                     .lineLimit(1)
                 HStack(spacing: 4) {
