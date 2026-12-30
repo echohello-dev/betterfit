@@ -4,7 +4,9 @@ import Supabase
 
 /// Supabase persistence service using PostgreSQL
 /// Used for authenticated users (cloud sync)
-public final class SupabasePersistenceService: PersistenceProtocol {
+public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+    var progressAccountID: UUID? { accountID }
+    let progressRoot: URL?
     private let client: SupabaseClient
     private let accountID: UUID?
     private let pendingDirectory: URL?
@@ -35,6 +37,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
                 storageRoot: URL? = nil) {
         self.accountID = accountID ?? supabaseClient.auth.currentUser?.id
         let root = storageRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        progressRoot = root
         pendingDirectory = self.accountID.flatMap { id in
             root?.appendingPathComponent("BetterFit/Pending/\(id)")
         }
@@ -497,6 +500,9 @@ extension SupabasePersistenceService {
         let user = try getCurrentUserId()
         if let pendingDirectory, FileManager.default.fileExists(atPath: pendingDirectory.path) {
             try FileManager.default.removeItem(at: pendingDirectory)
+        }
+        if let progressFile, FileManager.default.fileExists(atPath: progressFile.path) {
+            try FileManager.default.removeItem(at: progressFile)
         }
         for table in [Tables.workouts, Tables.templates, Tables.plans, Tables.userProfiles,
                       Tables.bodyMapRecovery, Tables.streaks] {

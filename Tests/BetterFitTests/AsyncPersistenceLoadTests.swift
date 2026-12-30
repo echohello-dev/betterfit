@@ -120,7 +120,115 @@ struct AsyncPersistenceLoadTests {
         return savedIDs
     }
 
-    private final class PartialPersistenceService: PersistenceProtocol {
+    @Test(arguments: ["profile", "streak", "both", "profileWrite", "streakWrite", "lostReply"])
+    func recoversPendingProgressOnNextLaunch(failure: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(
+            workouts: [], hasSavedStreak: !["streak", "both"].contains(failure),
+            hasProfile: !["profile", "both"].contains(failure)
+        )
+        store.progressRoot = root
+        store.failure = failure
+        let other = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        other.progressRoot = root
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.saved.continuation.finish()
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        var app: BetterFit? = try await launch(store)
+        let workout = remoteWorkout()
+        app?.completeWorkout(workout, saveToHealthKit: false)
+        let uploaded = await store.saved.stream.first { $0 == workout.id }
+        try #require(uploaded != nil)
+        let finished = await store.writes.stream.first { $0.0 == "recovery" }
+        try #require(finished != nil)
+        app = nil
+        let file = try #require(store.progressFile)
+        let contents = try String(contentsOf: file, encoding: .utf8)
+        #expect(contents.contains(workout.id.uuidString))
+        #expect(!contents.contains(workout.name))
+        #expect(!contents.contains("Bench Press"))
+
+        let otherApp = try await launch(other)
+        #expect(otherApp.socialManager.getUserProfile().totalWorkouts == 40)
+        #expect(otherApp.socialManager.getCurrentStreak() == 2)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        store.reconnect()
+        store.failure = nil
+        for _ in 0..<2 {
+            let restored = try await launch(store)
+            #expect(restored.getWorkoutHistory().map(\.id) == [workout.id])
+            #expect(restored.socialManager.getUserProfile().id == store.profileID)
+            #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+            #expect(store.profile.totalWorkouts == 41)
+            #expect(store.profile.longestStreak == 20)
+            #expect(store.streak.currentStreak == 3)
+            #expect(store.streak.longestStreak == 20)
+        }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func emptyTrackedFinishCreatesNoPendingCreditDuringOutage() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: false, hasProfile: false)
+        store.progressRoot = root
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.saved.continuation.finish()
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+        let app = try await launch(store)
+        let quick = Workout(name: "Quick workout", duration: 95, isCompleted: true, tracksSets: true)
+        app.completeWorkout(quick, saveToHealthKit: false)
+        let uploaded = await store.saved.stream.first { $0 == quick.id }
+        try #require(uploaded != nil)
+        let finished = await store.writes.stream.first { $0.0 == "recovery" }
+        try #require(finished != nil)
+        let file = try #require(store.progressFile)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(app.socialManager.getCurrentStreak() == 0)
+
+        store.reconnect()
+        let restored = try await launch(store)
+        let history = restored.getWorkoutHistory()
+        #expect(history.map(\.id) == [quick.id])
+        #expect(WeeklyTargetsSummary(workouts: history).workoutsDone == 0)
+        #expect(restored.socialManager.getUserProfile().totalWorkouts == 40)
+        #expect(restored.socialManager.getCurrentStreak() == 2)
+        #expect(restored.socialManager.getLongestStreak() == 20)
+    }
+
+    private func launch(_ store: PartialPersistenceService) async throws -> BetterFit {
+        let (events, continuation) = AsyncStream<BetterFit>.makeStream()
+        let token = NotificationCenter.default.addObserver(
+            forName: BetterFit.historyDidChangeNotification, object: nil, queue: nil
+        ) { event in
+            if let source = event.object as? BetterFit { continuation.yield(source) }
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            continuation.finish()
+        }
+        defer {
+            timeout.cancel()
+            NotificationCenter.default.removeObserver(token)
+            continuation.finish()
+        }
+        let app = BetterFit(persistenceService: store)
+        let loaded = await events.first { $0 === app }
+        return try #require(loaded)
+    }
+
+    private final class PartialPersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+        var progressAccountID: UUID? { profileID }
+        var progressRoot: URL?
+        var failure: String?
         private var workouts: [Workout]
         private let lock = NSLock()
         let saved = AsyncStream<UUID>.makeStream()
@@ -172,7 +280,9 @@ struct AsyncPersistenceLoadTests {
         func getPlans() async throws -> [TrainingPlan] { [] }
         func deletePlan(_ planId: UUID) async throws {}
         func saveUserProfile(_ profile: UserProfile) async throws {
+            if failure == "profileWrite" { throw StubError.profileReadFailed }
             self.profile = profile
+            if failure == "lostReply" { throw StubError.profileReadFailed }
             writes.continuation.yield(("profile", profile.longestStreak))
         }
         func getUserProfile() async throws -> UserProfile? {
@@ -185,6 +295,7 @@ struct AsyncPersistenceLoadTests {
         }
         func getBodyMapRecovery() async throws -> BodyMapRecovery? { nil }
         func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {
+            if failure == "streakWrite" { throw StubError.streakReadFailed }
             streak = Streak(
                 currentStreak: currentStreak, longestStreak: longestStreak, lastWorkoutDate: lastWorkoutDate
             )
