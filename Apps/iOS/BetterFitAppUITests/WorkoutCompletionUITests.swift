@@ -1,6 +1,49 @@
 import XCTest
 
 final class WorkoutCompletionUITests: XCTestCase {
+    func testInvalidSetInputPreservesValuesAcrossMinimisingWorkout() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
+        app.launch()
+        defer { app.terminate() }
+
+        startLegsWorkout(in: app)
+        let load = app.textFields["session-set-load-0"]
+        let reps = app.textFields["session-set-reps-0"]
+        app.scrollInWorkout(to: load)
+        let originalLoad = try XCTUnwrap(load.value as? String)
+        let originalReps = try XCTUnwrap(reps.value as? String)
+
+        func replace(_ field: XCUIElement, with text: String) throws {
+            app.scrollInWorkout(to: field)
+            let previous = try XCTUnwrap(field.value as? String)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + text)
+        }
+
+        func minimiseAndResume() {
+            app.buttons["Insights"].tap()
+            app.buttons["Back to plan"].tap()
+            let resume = app.buttons["Resume workout"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 5))
+            resume.tap()
+            app.scrollInWorkout(to: load)
+        }
+
+        try replace(load, with: "-20")
+        try replace(reps, with: "2.5")
+        minimiseAndResume()
+        XCTAssertEqual(load.value as? String, originalLoad)
+        XCTAssertEqual(reps.value as? String, originalReps)
+
+        try replace(load, with: "22.5")
+        try replace(reps, with: "13")
+        minimiseAndResume()
+        XCTAssertEqual(load.value as? String, "22.5")
+        XCTAssertEqual(reps.value as? String, "13")
+    }
+
     func testInsightsAndElapsedTimeSurviveMinimisingWorkout() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

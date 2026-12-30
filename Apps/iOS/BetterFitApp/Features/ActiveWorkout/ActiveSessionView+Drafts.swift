@@ -38,19 +38,19 @@ extension ActiveSessionView {
     func parseLoad(_ raw: String, fallback: Double?) -> Double? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return fallback }
-        let cleaned = trimmed
-            .replacingOccurrences(of: ",", with: ".")
-            .filter { $0.isNumber || $0 == "." }
-        if cleaned.isEmpty || cleaned == "." { return fallback }
-        guard let value = Double(cleaned), value.isFinite else { return fallback }
+        let cleaned = trimmed.replacingOccurrences(of: ",", with: ".")
+        guard cleaned.allSatisfy({ ("0"..."9").contains($0) || $0 == "." }),
+              let value = Double(cleaned), value.isFinite, value >= 0 else { return fallback }
         if let fallback, displayLoad(fallback) == trimmed { return fallback }
-        return WeightUnitSetting.kg.convert(value, from: weightUnit)
+        let kilograms = WeightUnitSetting.kg.convert(value, from: weightUnit)
+        return kilograms.isFinite ? kilograms : fallback
     }
 
     func parseReps(_ raw: String, fallback: Int?) -> Int? {
-        let digits = raw.filter(\.isNumber)
-        if digits.isEmpty { return fallback }
-        return max(1, Int(digits) ?? fallback ?? 1)
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.allSatisfy({ ("0"..."9").contains($0) }),
+              let value = Int(trimmed), value > 0 else { return fallback }
+        return value
     }
 
     // MARK: - Draft bindings
