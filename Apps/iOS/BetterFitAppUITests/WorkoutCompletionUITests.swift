@@ -16,7 +16,6 @@ final class WorkoutCompletionUITests: XCTestCase {
         let originalReps = try XCTUnwrap(reps.value as? String)
 
         func replace(_ field: XCUIElement, with text: String) throws {
-            app.scrollInWorkout(to: field)
             let previous = try XCTUnwrap(field.value as? String)
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + text)
