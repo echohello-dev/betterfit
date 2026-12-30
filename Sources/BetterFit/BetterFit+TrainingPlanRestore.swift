@@ -36,7 +36,15 @@ extension BetterFit {
             } else {
                 nil
             }
-        let plan = saved ?? setup.makeTrainingPlan(createdDate: setup.startDate ?? .now)
+        let generated = setup.makeTrainingPlan(createdDate: setup.startDate ?? .now)
+        var plan = saved ?? generated
+        let repair = plan.weeks.count == generated.weeks.count && plan.weeks.allSatisfy { $0.workouts.isEmpty }
+        if repair {
+            for index in plan.weeks.indices {
+                plan.weeks[index].workouts = generated.weeks[index].workouts
+            }
+        }
+        registerSessions(for: plan, setup: setup)
 
         activatePlan(plan)
 
@@ -46,8 +54,29 @@ extension BetterFit {
             setup.planID = plan.id
             setup.save(to: defaults, scope: scope)
         }
-        if saved == nil {
+        if saved == nil || repair {
             try? await persistenceService.savePlan(plan)
+        }
+    }
+
+    private func registerSessions(for plan: TrainingPlan, setup: TrainingSetupPreferences) {
+        let equipment = Set(Equipment.allCases.filter(equipmentSwapManager.isAvailable))
+        for (index, week) in plan.weeks.enumerated() {
+            for (id, kind) in zip(week.workouts, setup.sessions(weekIndex: index)) {
+                guard templateManager.getTemplate(id: id) == nil else { continue }
+                let exercises = setup.prescribeExercises(for: kind, equipment: equipment).map { item in
+                    TemplateExercise(
+                        exercise: Exercise(
+                            name: item.name,
+                            equipmentRequired: item.equipmentRequired,
+                            muscleGroups: item.muscleGroups.compactMap { MuscleGroup(rawValue: $0.lowercased()) }
+                        ),
+                        targetSets: Array(repeating: TargetSet(reps: setup.targetReps), count: item.sets),
+                        restTime: TimeInterval(item.restSeconds)
+                    )
+                }
+                templateManager.addTemplate(WorkoutTemplate(id: id, name: kind.rawValue, exercises: exercises))
+            }
         }
     }
 

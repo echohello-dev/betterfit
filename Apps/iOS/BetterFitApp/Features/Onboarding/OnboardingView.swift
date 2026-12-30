@@ -8,6 +8,8 @@ struct OnboardingView: View {
 
     @State var path: [OnboardingStep] = []
     @State var setup = TrainingSetup()
+    let existingGym: GymProfile
+    @State var skipGym = false
     @State var gym: GymProfile
     @State var unit: WeightUnitSetting
     @State var hasManuallySelectedSplit = false
@@ -37,6 +39,7 @@ struct OnboardingView: View {
     ) {
         var initialGym = gym
         initialGym.equipment = TrainingSetupPreferences.sanitizedEquipment(gym.equipment)
+        existingGym = initialGym
         _gym = State(initialValue: initialGym)
         _unit = State(initialValue: unit ?? .lbs)
         self.onSignIn = onSignIn
@@ -120,7 +123,8 @@ struct OnboardingView: View {
         }
     }
 
-    func finishWithGym() {
+    func finishReview() {
+        guard !skipGym else { return onFinish(setup, unit, nil) }
         var finalGym = gym
         let trimmed = gym.name.trimmingCharacters(in: .whitespacesAndNewlines)
         finalGym.name = trimmed.isEmpty ? GymProfileSet.defaultProfileName : trimmed
@@ -128,14 +132,17 @@ struct OnboardingView: View {
         onFinish(setup, unit, finalGym)
     }
 
-    func finishSkippingGym() {
-        onFinish(setup, unit, nil)
+    func reviewPlan(skippingGym: Bool) {
+        skipGym = skippingGym
+        advance(to: .review)
     }
 
     // MARK: - Derived Preview
 
+    var previewGym: GymProfile { skipGym ? existingGym : gym }
+
     var previewEquipment: Set<Equipment> {
-        TrainingSetupPreferences.sanitizedEquipment(gym.equipment)
+        TrainingSetupPreferences.sanitizedEquipment(previewGym.equipment)
     }
 
     var firstWorkoutExercises: [PlannedExercise] {

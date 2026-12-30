@@ -17,6 +17,51 @@ struct TrainingPlanRestoreTests {
         return betterFit
     }
 
+    @Test("An unowned legacy setup cannot complete another account's onboarding")
+    func legacySetupNeedsAccountConfirmation() throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(true, forKey: "hasCompletedOnboarding")
+        TrainingSetupPreferences(goal: .strength).save(to: defaults)
+        let account = TrainingSetupScope.account(UUID())
+        #expect(account.needsAccountSetup(in: defaults))
+        #expect(!TrainingSetupScope.guest.needsAccountSetup(in: defaults))
+        TrainingSetupPreferences(goal: .endurance).save(to: defaults, scope: account)
+        #expect(!account.needsAccountSetup(in: defaults))
+        #expect(TrainingSetupScope.account(UUID()).needsAccountSetup(in: defaults))
+        #expect(TrainingSetupPreferences.load(from: defaults)?.goal == .strength)
+    }
+
+    @Test("Scheduled sessions resolve to prescribed templates after repairing empty weeks and relaunching")
+    @MainActor
+    func scheduledTemplates() async throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let setup = TrainingSetupPreferences(goal: .strength, daysPerWeek: 3, split: .upperLower)
+        setup.save(to: defaults)
+        let first = await launch(defaults)
+        var legacy = try #require(first.planManager.getActivePlan())
+        #expect(first.getRecommendedWorkout()?.name == "Upper")
+        for index in legacy.weeks.indices { legacy.weeks[index].workouts = [] }
+        legacy.currentWeek = 1
+        try await first.persistenceService.savePlan(legacy)
+        let repaired = await launch(defaults)
+        let plan = try #require(repaired.planManager.getActivePlan())
+        #expect(plan.id == legacy.id)
+        #expect(plan.weeks.map(\.workouts.count) == [3, 3, 3, 3])
+        let next = BetterFit(persistenceService: LocalPersistenceService(userDefaults: defaults))
+        next.equipmentSwapManager.setAvailableEquipment([.bodyweight])
+        await next.restoreTrainingPlan(from: defaults)
+        #expect(next.planManager.getActivePlan() == plan)
+        #expect(next.templateManager.getAllTemplates().count == 2)
+        let workout = try #require(next.getRecommendedWorkout())
+        #expect(workout.name == "Lower")
+        let expected = setup.prescribeExercises(for: .lower, equipment: [.bodyweight])
+        #expect(workout.exercises.map { $0.exercise.name } == expected.map(\.name))
+        #expect(workout.exercises.map { $0.sets.count } == expected.map(\.sets))
+        #expect(workout.exercises.first?.sets.first?.reps == setup.targetReps)
+    }
+
     @Test("Relaunching restores the same plan instead of adding another")
     @MainActor
     func relaunchReusesPlan() async throws {

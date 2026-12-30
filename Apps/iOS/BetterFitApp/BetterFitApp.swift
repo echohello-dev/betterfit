@@ -5,6 +5,7 @@ import SwiftUI
 struct BetterFitApp: App {
     @StateObject private var authService: AuthService
     @State private var betterFit: BetterFit?
+    @State private var needsAccountSetup = false
     @State private var betterFitScope: TrainingSetupScope?
     @State private var showSignIn = false
     @State private var showConfigWarning = true
@@ -56,7 +57,7 @@ struct BetterFitApp: App {
 
             Group {
                 if let betterFit {
-                    if (!isDemoMode || testOnboardingID != nil) && !hasCompletedOnboarding {
+                    if (!isDemoMode || testOnboardingID != nil) && (!hasCompletedOnboarding || needsAccountSetup) {
                         OnboardingView(
                             gym: gymStore.load().active,
                             unit: WeightUnitSetting(rawValue: setupDefaults.string(forKey: WeightUnitSetting.storageKey) ?? ""),
@@ -64,6 +65,7 @@ struct BetterFitApp: App {
                                 ? { showSignIn = true } : nil,
                             onFinish: finishOnboarding
                         )
+                        .id(betterFitScope)
                     } else {
                         RootTabView(
                             betterFit: betterFit,
@@ -166,6 +168,7 @@ struct BetterFitApp: App {
         instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
         betterFit = instance
         betterFitScope = scope
+        needsAccountSetup = scope.needsAccountSetup(in: setupDefaults)
         Task { @MainActor in
             await instance.restoreTrainingPlan(
                 from: setupDefaults,
@@ -263,6 +266,7 @@ struct BetterFitApp: App {
                 shouldApply: { self.betterFit === betterFit && self.betterFitScope == scope }
             )
         }
+        needsAccountSetup = false
         hasCompletedOnboarding = true
     }
 
