@@ -27,7 +27,7 @@ extension WorkoutHomeView {
         exercises = preview.exercises
         sessionName = preview.name
         workoutType = workoutTypeMatching(preview.name)
-        persistExercises()
+        persistExercises(targetMinutes: planManager?.configuredDurationMinutes)
     }
 
     func workoutTypeMatching(_ name: String) -> WorkoutType? {
@@ -118,21 +118,24 @@ extension WorkoutHomeView {
         }
     }
 
-    func persistExercises() {
+    /// Saves today's session, keeping its length target unless a new one is given.
+    func persistExercises(targetMinutes: Int? = nil) {
         guard let manager = planManager else { return }
         let date = Calendar.current.startOfDay(for: Date())
         let existing = manager.getPlanDay(for: date)
-        manager.replaceDay(
-            WorkoutPlanDay(
-                id: existing?.id ?? UUID(),
-                date: date,
-                workoutType: workoutType,
-                name: sessionName,
-                exercises: exercises,
-                isRest: exercises.isEmpty,
-                isCompleted: existing?.isCompleted ?? false
-            )
+        var day = WorkoutPlanDay(
+            id: existing?.id ?? UUID(),
+            date: date,
+            workoutType: workoutType,
+            name: sessionName,
+            exercises: exercises,
+            isRest: exercises.isEmpty,
+            isCompleted: existing?.isCompleted ?? false
         )
+        day.targetDurationMinutes = exercises.isEmpty
+            ? nil
+            : targetMinutes ?? existing?.targetDurationMinutes ?? manager.configuredDurationMinutes
+        manager.replaceDay(day)
     }
 
     func remove(_ exercise: PlannedExercise) {
@@ -196,7 +199,7 @@ extension WorkoutHomeView {
         // Keep focus lifts first, cap around 5 movements
         if exercises.count > 5 {
             exercises = Array(exercises.prefix(5))
-            persistExercises()
+            persistExercises(targetMinutes: planManager?.configuredDurationMinutes.map { min($0, 30) })
         }
     }
 

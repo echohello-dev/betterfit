@@ -15,8 +15,10 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        completeBodyweightOnboarding(in: app)
-        verifyFreshHomeSuggestionsAndFrequentEmpty(in: app)
+        // Guided onboarding lets the user pick a session length; the earlier flow estimates one.
+        let isGuidedFlow = completeBodyweightOnboarding(in: app)
+        let plannedLength = isGuidedFlow ? "60'" : "20'"
+        verifyFreshHomeSuggestionsAndFrequentEmpty(in: app, plannedLength: plannedLength)
         verifyFreshProfileZeroStats(in: app)
         completeOneSetAndFinishWorkout(in: app)
         verifyExistingUserHomeAndProfile(in: app)
@@ -24,7 +26,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
 
     // MARK: - Journey Steps
 
-    private func completeBodyweightOnboarding(in app: XCUIApplication) {
+    private func completeBodyweightOnboarding(in app: XCUIApplication) -> Bool {
         // "Get started" is the button label in both onboarding flows.
         tapRequired(app.buttons["Get started"], timeout: 10)
 
@@ -42,6 +44,11 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             tapRequired(app.buttons["onboarding-next-button"])
         }
         XCTAssertTrue(planHeading.waitForExistence(timeout: 5))
+        if isGuidedFlow {
+            let sixtyMinutes = app.buttons["onboarding-duration-60"]
+            scrollUntilHittable(sixtyMinutes, in: app)
+            tapRequired(sixtyMinutes)
+        }
         tapRequired(app.buttons["Set up my gym"])
         XCTAssertTrue(app.staticTexts["Set up your gym"].waitForExistence(timeout: 5))
         tapRequired(app.buttons["Bodyweight only"])
@@ -57,9 +64,13 @@ final class HonestHomeAndProfileUITests: XCTestCase {
 
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Full Body Day"].firstMatch.waitForExistence(timeout: 5))
+        return isGuidedFlow
     }
 
-    private func verifyFreshHomeSuggestionsAndFrequentEmpty(in app: XCUIApplication) {
+    private func verifyFreshHomeSuggestionsAndFrequentEmpty(
+        in app: XCUIApplication,
+        plannedLength: String
+    ) {
         let otherSection = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] 'Start something else'")
         ).firstMatch
@@ -71,6 +82,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         let firstSuggested = app.descendants(matching: .any)["home-suggested-row-0"]
         scrollUntilHittable(firstSuggested, in: app)
         XCTAssertTrue(firstSuggested.exists, "Equipment-compatible suggested session should appear")
+        attachScreenshot("fresh-home-suggested", of: app)
         firstSuggested.tap()
 
         XCTAssertTrue(
@@ -81,7 +93,17 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Back squat"].exists, "Barbell Back squat must not appear for Bodyweight")
         XCTAssertFalse(app.staticTexts["Leg press"].exists, "Machine Leg press must not appear for Bodyweight")
         XCTAssertTrue(app.buttons["preview-start-workout"].exists, "Preview must show Start workout button")
-        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts[plannedLength].firstMatch.exists, "Preview must use the chosen length")
+        attachScreenshot("fresh-suggested-preview", of: app)
+
+        // Adopting the suggestion must keep that length on today's session.
+        tapRequired(app.buttons["Use plan"])
+        XCTAssertTrue(app.buttons["Use plan"].waitForNonExistence(timeout: 5))
+        for _ in 0..<8 where !app.staticTexts[plannedLength].firstMatch.isHittable {
+            app.swipeDown()
+        }
+        XCTAssertTrue(app.staticTexts[plannedLength].firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot("fresh-home-adopted", of: app)
 
         let frequentTab = app.buttons["Frequent"]
         scrollUntilHittable(frequentTab, in: app)
@@ -90,6 +112,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             app.staticTexts["No frequent workouts yet"].waitForExistence(timeout: 5),
             "Fresh user should see an honest empty state under Frequent"
         )
+        attachScreenshot("fresh-home-frequent-empty", of: app)
         XCTAssertFalse(app.staticTexts["Pull B"].exists, "Hardcoded 'Pull B' must not appear in normal mode")
         XCTAssertFalse(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done 14 times'")).firstMatch.exists,
@@ -100,6 +123,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
     private func verifyFreshProfileZeroStats(in app: XCUIApplication) {
         openProfile(in: app)
         XCTAssertTrue(app.staticTexts["Guest"].waitForExistence(timeout: 3))
+        attachScreenshot("fresh-profile-top", of: app)
         XCTAssertFalse(app.staticTexts["41k"].exists, "Fabricated '41k' volume must not appear on fresh profile")
         XCTAssertFalse(app.staticTexts["186"].exists, "Fabricated '186' minutes must not appear on fresh profile")
 
@@ -129,6 +153,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             app.descendants(matching: .any)["profile-year-heatmap"].exists,
             "Fresh profile must not render a fake heatmap"
         )
+        attachScreenshot("fresh-profile-empty-year", of: app)
         app.buttons["Close"].tap()
     }
 
@@ -165,6 +190,7 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Done once'")).firstMatch.exists,
             "Completed workout should display honest count 'Done once'"
         )
+        attachScreenshot("existing-home-frequent", of: app)
         firstFrequent.tap()
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Previous workout'"))
@@ -181,9 +207,17 @@ final class HonestHomeAndProfileUITests: XCTestCase {
         scrollUntilVisible(loggedCaption, in: app)
         XCTAssertTrue(loggedCaption.exists, "Profile should show '1 workout logged' after real completion")
         XCTAssertFalse(app.staticTexts["No activity yet"].exists)
+        attachScreenshot("existing-profile-year", of: app)
     }
 
     // MARK: - Helpers
+
+    private func attachScreenshot(_ name: String, of app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     private func tapRequired(_ element: XCUIElement, timeout: TimeInterval = 5) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing required element: \(element)")
