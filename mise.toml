@@ -189,26 +189,14 @@ fi
 """
 
 [tasks."ios:test:ui"]
+depends = ["ios:gen"]
 run = """
+set -euo pipefail
+UDID=$(bash scripts/ui_test_destination.sh)
 cd Apps/iOS
-xcodegen generate
-
-UDID=$(python3 "$PWD/../../scripts/simctl_pick_udid.py" \
-  --runtime "com.apple.CoreSimulator.SimRuntime.iOS-26-2" \
-  --prefer "iPhone 16" \
-  --prefer "iPhone 16 Pro" \
-  --prefer "iPhone 16 Plus" \
-  --prefer "iPhone 16 Pro Max" \
-  --contains "iPhone" \
-  --timeout-seconds 15) || { echo "Failed to query simulators. Try: mise run ios:sim:reset" >&2; exit 1; }
-
-if [ -n "$UDID" ]; then
-  xcodebuild test -project BetterFit.xcodeproj -scheme BetterFit -destination "id=$UDID" -only-testing:BetterFitAppUITests
-else
-  xcodebuild test -project BetterFit.xcodeproj -scheme BetterFit -destination 'generic/platform=iOS Simulator' -only-testing:BetterFitAppUITests
-fi
+xcodebuild test -project BetterFit.xcodeproj -scheme BetterFit -destination "id=$UDID" -parallel-testing-enabled NO -only-testing:BetterFitAppUITests
 """
-description = "Run UI tests for adjust sets functionality"
+description = "Run iOS UI tests on an installed iPhone simulator"
 
 [tasks."ios:sim:boot26"]
 run = """
@@ -282,39 +270,11 @@ run = "bash scripts/swift_coverage.sh"
 description = "SwiftPM unit tests with coverage; prints an llvm-cov report for Sources/ (set LCOV_OUT=coverage/lcov.info to also export lcov)."
 
 [tasks."ios:coverage"]
+depends = ["ios:gen"]
 run = """
 set -euo pipefail
+UDID=$(bash scripts/ui_test_destination.sh)
 cd Apps/iOS
-xcodegen generate
-
-# CoreSimulator cold start on fresh CI runners can exceed the pick script's
-# timeout — warm the daemon first. Never let the 26.2 pick hard-fail: an empty
-# or timed-out result falls through to any available iPhone below.
-xcrun simctl list runtimes >/dev/null 2>&1 || true
-
-UDID=$(python3 "$PWD/../../scripts/simctl_pick_udid.py" \
-  --runtime "com.apple.CoreSimulator.SimRuntime.iOS-26-2" \
-  --prefer "iPhone 16" \
-  --prefer "iPhone 16 Pro" \
-  --prefer "iPhone 16 Plus" \
-  --prefer "iPhone 16 Pro Max" \
-  --contains "iPhone" \
-  --timeout-seconds 60) || true
-
-if [ -z "$UDID" ]; then
-  # CI images may not ship the iOS 26.2 runtime — fall back to any iPhone.
-  UDID=$(xcrun simctl list devices available -j | python3 -c "
-import json, sys
-for devs in json.load(sys.stdin).get('devices', {}).values():
-    for d in devs:
-        if 'iPhone' in d.get('name', '') and d.get('isAvailable', True):
-            print(d['udid']); sys.exit(0)
-")
-fi
-if [ -z "$UDID" ]; then
-  echo "No iPhone simulator available. Try: mise run ios:sim:reset" >&2
-  exit 1
-fi
 
 rm -rf build/ui-tests.xcresult
 TEST_STATUS=0
