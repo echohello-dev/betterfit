@@ -8,8 +8,7 @@ final class WorkoutRestorationUITests: XCTestCase {
         defer { app.terminate() }
 
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
-        app.tabBars.buttons["Log"].tap()
-        let initialCount = app.staticTexts.matching(NSPredicate(format: "label == %@", "Legs A")).count
+        let initialRows = workoutRowIDs(in: app)
         app.tabBars.buttons["Workout"].tap()
         startWorkout(in: app)
         app.buttons["session-primary-action"].tap()
@@ -47,8 +46,9 @@ final class WorkoutRestorationUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
-        app.tabBars.buttons["Log"].tap()
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Legs A")).count, initialCount + 1)
+        let finalRows = workoutRowIDs(in: app)
+        XCTAssertTrue(initialRows.isSubset(of: finalRows))
+        XCTAssertEqual(finalRows.subtracting(initialRows).count, 1, "Finishing must save exactly one workout")
         app.tabBars.buttons["Workout"].tap()
         XCTAssertFalse(resume.exists)
     }
@@ -76,6 +76,22 @@ final class WorkoutRestorationUITests: XCTestCase {
         app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
         app.launchEnvironment["BETTERFIT_UI_TEST_DRAFT_ID"] = UUID().uuidString
         return app
+    }
+
+    private func workoutRowIDs(in app: XCUIApplication) -> Set<String> {
+        app.tabBars.buttons["Log"].tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "log-workout-row-"))
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                rows.count > 0 || app.descendants(matching: .any)["log-empty-state"].firstMatch.exists
+            },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed, "Log should load before counting rows")
+        let identifiers = rows.allElementsBoundByIndex.map(\.identifier)
+        let unique = Set(identifiers)
+        XCTAssertEqual(identifiers.count, unique.count, "Log must not display duplicate workout IDs")
+        return unique
     }
 
     private func startWorkout(in app: XCUIApplication) {
