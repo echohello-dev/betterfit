@@ -113,6 +113,8 @@ public class BetterFit {
         }
         let streak = try? await persistenceService.getStreakData()
         restoreStreak(streak ?? (0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+        notifyHistoryDidChange()
+
         if let plan = try? await persistenceService.getActivePlan() {
             planManager.updatePlan(plan)
         }
@@ -122,7 +124,6 @@ public class BetterFit {
         if let recovery = try? await persistenceService.getBodyMapRecovery() {
             bodyMapManager.restore(recovery)
         }
-        notifyHistoryDidChange()
     }
 
     private func mergePersistedWorkouts(_ persistedWorkouts: [Workout]) {
