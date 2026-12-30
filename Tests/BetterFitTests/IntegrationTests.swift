@@ -4,26 +4,18 @@ import XCTest
 
 final class IntegrationTests: XCTestCase {
 
-    override func setUp() async throws {
-        try await super.setUp()
-        // Clear all persistence data before each test to ensure test isolation
-        let persistence = LocalPersistenceService()
-        try await persistence.clearAllData()
-        // Add a small delay to ensure cleanup completes
-        try await Task.sleep(nanoseconds: 50_000_000)  // 0.05 seconds
-    }
+    private var persistence: LocalPersistenceService!
 
-    override func tearDown() async throws {
-        // Clear all persistence data after each test to ensure test isolation
-        let persistence = LocalPersistenceService()
-        try await persistence.clearAllData()
-        // Add a small delay to ensure cleanup completes
-        try await Task.sleep(nanoseconds: 50_000_000)  // 0.05 seconds
-        try await super.tearDown()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let suite = "BetterFit.IntegrationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        persistence = LocalPersistenceService(userDefaults: defaults)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     }
 
     func testBetterFitInitialization() {
-        let betterFit = BetterFit()
+        let betterFit = BetterFit(persistenceService: persistence)
 
         XCTAssertNotNil(betterFit.planManager)
         XCTAssertNotNil(betterFit.templateManager)
@@ -37,7 +29,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testCompleteWorkoutFlow() {
-        let betterFit = BetterFit()
+        let betterFit = BetterFit(persistenceService: persistence)
 
         let exercise = Exercise(
             name: "Squat",
@@ -63,7 +55,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testTemplateToWorkoutIntegration() {
-        let betterFit = BetterFit()
+        let betterFit = BetterFit(persistenceService: persistence)
 
         let exercise = Exercise(
             name: "Bench Press",
@@ -91,11 +83,7 @@ final class IntegrationTests: XCTestCase {
     // MARK: - Persistence Integration Tests
 
     func testBetterFitWithLocalPersistence() async throws {
-        let persistence = LocalPersistenceService()
         let betterFit = BetterFit(persistenceService: persistence)
-
-        // Wait for BetterFit to finish loading persisted data
-        try await Task.sleep(nanoseconds: 50_000_000)  // 0.05 seconds
 
         // Create and complete a workout
         let exercise = Exercise(
@@ -111,9 +99,6 @@ final class IntegrationTests: XCTestCase {
 
         betterFit.completeWorkout(workout)
 
-        // Wait for async persistence operations to complete
-        try await Task.sleep(nanoseconds: 100_000_000)  // 0.1 seconds
-
         // Verify workout was saved
         let savedWorkouts = try await persistence.getWorkouts()
         XCTAssertEqual(savedWorkouts.count, 1)
@@ -122,7 +107,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceWorkoutSaveAndRetrieve() async throws {
-        let persistence = LocalPersistenceService()
 
         let exercise = Exercise(
             name: "Squat",
@@ -143,7 +127,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceTemplateSaveAndRetrieve() async throws {
-        let persistence = LocalPersistenceService()
 
         let exercise = Exercise(
             name: "Overhead Press",
@@ -170,7 +153,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceUserProfileSaveAndRetrieve() async throws {
-        let persistence = LocalPersistenceService()
 
         let profile = UserProfile(
             username: "testuser", currentStreak: 5, longestStreak: 10, totalWorkouts: 25)
@@ -186,7 +168,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceStreakDataSaveAndRetrieve() async throws {
-        let persistence = LocalPersistenceService()
 
         let now = Date()
         try await persistence.saveStreakData(
@@ -202,7 +183,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceBodyMapRecoverySaveAndRetrieve() async throws {
-        let persistence = LocalPersistenceService()
 
         var recovery = BodyMapRecovery()
         // Update via workout (existing API)
@@ -224,7 +204,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceDeleteOperations() async throws {
-        let persistence = LocalPersistenceService()
 
         // Save a workout
         let exercise = Exercise(
@@ -260,7 +239,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testPersistenceClearAllData() async throws {
-        let persistence = LocalPersistenceService()
 
         // Add various data
         let exercise = Exercise(
@@ -293,7 +271,6 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testWorkoutPersistenceAcrossMultipleSaves() async throws {
-        let persistence = LocalPersistenceService()
 
         // Save multiple workouts
         for index in 1...3 {
@@ -333,8 +310,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testBetterFitWithPersistenceInjection() {
-        let localPersistence = LocalPersistenceService()
-        let betterFit = BetterFit(persistenceService: localPersistence)
+        let betterFit = BetterFit(persistenceService: persistence)
 
         XCTAssertNotNil(betterFit.planManager)
         XCTAssertNotNil(betterFit.templateManager)
@@ -354,11 +330,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     func testCompleteWorkoutFlowWithPersistence() async throws {
-        let persistence = LocalPersistenceService()
         let betterFit = BetterFit(persistenceService: persistence)
-
-        // Wait for BetterFit to finish loading persisted data
-        try await Task.sleep(nanoseconds: 50_000_000)  // 0.05 seconds
 
         let exercise = Exercise(
             name: "Bench Press",
@@ -373,9 +345,6 @@ final class IntegrationTests: XCTestCase {
 
         // Complete the workout (should save via persistence)
         betterFit.completeWorkout(workout)
-
-        // Wait for async persistence operations to complete
-        try await Task.sleep(nanoseconds: 100_000_000)  // 0.1 seconds
 
         // Verify workout was saved to persistence
         let savedWorkouts = try await persistence.getWorkouts()
