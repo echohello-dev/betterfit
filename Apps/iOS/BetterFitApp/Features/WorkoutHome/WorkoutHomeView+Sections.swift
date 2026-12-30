@@ -240,6 +240,7 @@ extension WorkoutHomeView {
                             .accessibilityLabel("Start \(item.name)")
                         }
                         .contentShape(Rectangle())
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("home-\(source)-row-\(index)")
                         .onTapGesture {
                             workoutPreview = item.preview
