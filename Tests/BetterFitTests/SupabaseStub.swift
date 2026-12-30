@@ -1,0 +1,129 @@
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Foundation
+import Supabase
+
+/// In-memory stand-in for the PostgREST tables and auth endpoints, so the real Supabase
+/// client can be exercised offline with synthetic data.
+final class SupabaseStub: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tables: [String: [[String: Any]]] = [:]
+    private var failingTables: Set<String> = []
+    let host = "\(UUID().uuidString.lowercased()).invalid"
+
+    init() { StubProtocol.register(self, host: host) }
+
+    func fail(_ tables: String...) { lock.withLock { failingTables = Set(tables) } }
+    func recover() { lock.withLock { failingTables = [] } }
+    func rows(_ table: String) -> [[String: Any]] { lock.withLock { tables[table] ?? [] } }
+    func insert(_ row: [String: Any], into table: String) {
+        lock.withLock { tables[table, default: []].append(row) }
+    }
+
+    /// A client signed in as `userID`.
+    func client(userID: UUID) async throws -> SupabaseClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let client = SupabaseClient(
+            supabaseURL: URL(string: "https://\(host)")!,
+            supabaseKey: "synthetic",
+            options: .init(
+                auth: .init(storage: MemoryAuthStorage(), autoRefreshToken: false),
+                global: .init(session: URLSession(configuration: configuration))))
+        _ = try await client.auth.signIn(email: "\(userID.uuidString)@example.com", password: "x")
+        return client
+    }
+
+    fileprivate func respond(to request: URLRequest, body: Data) -> (Int, Data) {
+        let url = request.url!
+        if url.path.hasPrefix("/auth/") { return (200, session(body: body)) }
+        let table = url.lastPathComponent
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return lock.withLock {
+            if failingTables.contains(table) { return (500, Data(#"{"message":"offline"}"#.utf8)) }
+            let filters = query.compactMap { item -> (String, String)? in
+                guard let value = item.value, value.hasPrefix("eq.") else { return nil }
+                return (item.name, String(value.dropFirst(3)).lowercased())
+            }
+            func matches(_ row: [String: Any]) -> Bool {
+                filters.allSatisfy { "\(row[$0.0] ?? "")".lowercased() == $0.1 }
+            }
+            switch request.httpMethod {
+            case "POST":
+                guard let json = try? JSONSerialization.jsonObject(with: body) else { return (400, Data()) }
+                let incoming = (json as? [[String: Any]]) ?? [json as? [String: Any]].compactMap { $0 }
+                let key = query.first { $0.name == "on_conflict" }?.value ?? "id"
+                for row in incoming {
+                    var stored = tables[table] ?? []
+                    stored.removeAll { "\($0[key] ?? "")" == "\(row[key] ?? "")" }
+                    stored.append(row)
+                    tables[table] = stored
+                }
+                return (201, Data("[]".utf8))
+            case "DELETE":
+                tables[table]?.removeAll(where: matches)
+                return (200, Data("[]".utf8))
+            default:
+                let found = (tables[table] ?? []).filter(matches)
+                return (200, (try? JSONSerialization.data(withJSONObject: found)) ?? Data())
+            }
+        }
+    }
+
+    private func session(body: Data) -> Data {
+        let email = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["email"]
+        let id = String((email as? String ?? "").prefix(36))
+        let session: [String: Any] = [
+            "access_token": "a.b.c", "token_type": "bearer", "expires_in": 3600,
+            "expires_at": Date().timeIntervalSince1970 + 3600, "refresh_token": "r",
+            "user": [
+                "id": id, "aud": "authenticated",
+                "app_metadata": [String: String](), "user_metadata": [String: String](),
+                "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+            ],
+        ]
+        return (try? JSONSerialization.data(withJSONObject: session)) ?? Data()
+    }
+}
+
+private final class MemoryAuthStorage: AuthLocalStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+    func store(key: String, value: Data) { lock.withLock { values[key] = value } }
+    func retrieve(key: String) -> Data? { lock.withLock { values[key] } }
+    func remove(key: String) { lock.withLock { values[key] = nil } }
+}
+
+private final class StubProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var stubs: [String: SupabaseStub] = [:]
+
+    static func register(_ stub: SupabaseStub, host: String) {
+        lock.withLock { stubs[host] = stub }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 {
+                body.append(buffer, count: count)
+            }
+            stream.close()
+        }
+        let url = request.url!
+        let stub = Self.lock.withLock { Self.stubs[url.host!] }!
+        let (status, data) = stub.respond(to: request, body: body)
+        let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}

@@ -41,6 +41,7 @@ public class BetterFit {
     // MARK: - State
 
     private var workoutHistory: [Workout] = []
+    private(set) var initialLoad: Task<Void, Never>?
     private let workoutHistoryLock = NSLock()
 
     // MARK: - Initialization
@@ -64,9 +65,12 @@ public class BetterFit {
         if let localPersistence = self.persistenceService as? LocalPersistenceService {
             hydrateFromLocalPersistence(localPersistence)
         } else {
-            // Load persisted data asynchronously for remote/custom persistence services
-            Task {
+            let cloud = self.persistenceService as? SupabasePersistenceService
+            let pending = cloud?.pendingWorkouts() ?? []
+            mergePersistedWorkouts(pending)
+            initialLoad = Task {
                 await loadPersistedData()
+                for workout in pending { try? await cloud?.upload(workout) }
             }
         }
     }
@@ -99,68 +103,34 @@ public class BetterFit {
     }
 
     /// Load persisted data from storage
+    @MainActor
     private func loadPersistedData() async {
-        var didLoadWorkouts = false
-        var didUpdateStreak = false
-        var persistedWorkouts: [Workout] = []
-
-        do {
-            // Load workout history
-            persistedWorkouts = try await persistenceService.getWorkouts()
-            mergePersistedWorkouts(persistedWorkouts)
-            didLoadWorkouts = true
-        } catch {
-            print("Failed to load persisted workouts: \(error)")
+        if let workouts = try? await persistenceService.getWorkouts() {
+            mergePersistedWorkouts(workouts)
         }
-
-        do {
-            // Load user profile
-            if let profile = try await persistenceService.getUserProfile() {
-                socialManager.updateUserProfile(profile)
-            }
-
-            // Load streak data
-            let streakData = try await persistenceService.getStreakData()
-            restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
-            didUpdateStreak = true
-        } catch {
-            print("Failed to load persisted profile or streak: \(error)")
-            if didLoadWorkouts {
-                restoreStreak((0, 0, nil), fallbackWorkouts: persistedWorkouts)
-            }
+        if let profile = try? await persistenceService.getUserProfile() {
+            socialManager.updateUserProfile(profile)
         }
+        let streak = try? await persistenceService.getStreakData()
+        restoreStreak(streak ?? (0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+        notifyHistoryDidChange()
 
-        if didLoadWorkouts || didUpdateStreak {
-            notifyHistoryDidChange()
+        if let plan = try? await persistenceService.getActivePlan() {
+            planManager.updatePlan(plan)
         }
-
-        do {
-            // Load active plan
-            if let activePlan = try await persistenceService.getActivePlan() {
-                planManager.updatePlan(activePlan)
-            }
-
-            // Load templates
-            let templates = try await persistenceService.getTemplates()
-            for template in templates {
-                templateManager.addTemplate(template)
-            }
-
-            // Load recovery data
-            if try await persistenceService.getBodyMapRecovery() != nil {
-                // Update body map with recovery data (implementation depends on BodyMapManager API)
-                // bodyMapManager.setRecovery(recovery)
-            }
-        } catch {
-            print("Failed to load persisted plan or templates: \(error)")
+        for template in (try? await persistenceService.getTemplates()) ?? [] {
+            templateManager.addTemplate(template)
+        }
+        if let recovery = try? await persistenceService.getBodyMapRecovery() {
+            bodyMapManager.restore(recovery)
         }
     }
 
     private func mergePersistedWorkouts(_ persistedWorkouts: [Workout]) {
         withWorkoutHistory { currentWorkouts in
-            let persistedIds = Set(persistedWorkouts.map(\.id))
-            currentWorkouts = persistedWorkouts + currentWorkouts.filter {
-                !persistedIds.contains($0.id)
+            let existing = Set(currentWorkouts.map(\.id))
+            currentWorkouts += persistedWorkouts.filter {
+                !existing.contains($0.id)
             }
         }
     }
@@ -225,7 +195,15 @@ public class BetterFit {
     /// - Parameters:
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
-    public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) {
+    @discardableResult
+    public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) -> Bool {
+        let cloud = persistenceService as? SupabasePersistenceService
+        do {
+            try cloud?.stage(workout)
+            try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+        } catch {
+            return false
+        }
         autoTrackingService.stopTracking()
 
         // Record in history (replace if same ID already exists so retries don't duplicate)
@@ -243,7 +221,6 @@ public class BetterFit {
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
-            try? localPersistence.saveWorkoutSynchronously(workout)
             try? localPersistence.saveUserProfileSynchronously(socialManager.getUserProfile())
             localPersistence.saveStreakDataSynchronously(
                 currentStreak: socialManager.getCurrentStreak(),
@@ -258,7 +235,12 @@ public class BetterFit {
             }
         } else {
             Task {
-                try? await persistenceService.saveWorkout(workout)
+                if let cloud {
+                    // A failed upload stays staged for the next authenticated launch.
+                    try? await cloud.upload(workout)
+                } else {
+                    try? await persistenceService.saveWorkout(workout)
+                }
                 if saveToHealthKit {
                     _ = await healthKitService.saveWorkout(workout)
                 }
@@ -294,6 +276,7 @@ public class BetterFit {
         }
 
         notifyHistoryDidChange()
+        return true
     }
 
     /// Get workout history
