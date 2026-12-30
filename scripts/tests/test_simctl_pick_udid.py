@@ -18,3 +18,20 @@ class SimulatorSelectionTests(unittest.TestCase):
         runtimes = {"watchOS": watches}
         self.assertEqual(devices_for_runtime(runtimes, "latest-ios"), [])
         self.assertEqual(devices_for_runtime(runtimes, "watchOS"), watches)
+
+    def test_destination_retries_timeout_once(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            python = Path(directory) / "python3"
+            python.write_text('#!/bin/bash\ncase "$*" in *"seconds 15") exit 2;; *"seconds 60") echo phone;; *) exit 1;; esac\n')
+            python.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "scripts/ui_test_destination.sh"],
+                env={**os.environ, "PATH": directory + ":" + os.environ["PATH"], "IOS_SIMULATOR_UDID": ""},
+                check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(result.stdout.strip(), "phone")
