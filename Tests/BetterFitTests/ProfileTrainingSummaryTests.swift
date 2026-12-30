@@ -123,6 +123,35 @@ struct ProfileTrainingSummaryTests {
         #expect(summary.weeklyActiveMinutes == 15)
     }
 
+    @Test func benchMilestoneRequiresTheNamedLiftAndWeight() {
+        func earned(_ name: String, _ kilograms: Double) -> Bool {
+            let summary = ProfileTrainingSummary(
+                workouts: [], currentStreak: 0, longestStreak: 0,
+                personalRecords: [.init(exerciseName: name, maxWeight: kilograms, date: now)],
+                now: now, calendar: calendar
+            )
+            return summary.achievements.contains { $0.title == "60 kg bench press" && $0.isEarned }
+        }
+        #expect(!earned("Bench-supported row", 90))
+        #expect(!earned("Bench press", 59.5))
+        #expect(earned("Barbell Bench Press", 60))
+    }
+
+    @Test(arguments: [0, 5, 6, 7])
+    func onlySessionsDuringTheSixOClockHourCount(hour: Int) throws {
+        let start = try #require(calendar.date(bySettingHour: hour, minute: 59, second: 0, of: now))
+        let workouts = (0..<5).map { offset in
+            Workout(name: "Morning", exercises: [], date: start.addingTimeInterval(-Double(offset) * 86400),
+                    duration: 900, isCompleted: true)
+        }
+        let summary = ProfileTrainingSummary(
+            workouts: workouts, currentStreak: 0, longestStreak: 0, personalRecords: [],
+            now: now, calendar: calendar
+        )
+        let badge = try #require(summary.achievements.first { $0.id == "five-6am-sessions" })
+        #expect(badge.isEarned == (hour == 6))
+    }
+
     @Test func weeklyTotalsExcludePriorWeeksAndEvaluateAchievementsHonestly() throws {
         let lastWeek = try #require(calendar.date(byAdding: .day, value: -8, to: now))
         let earlyMorning = try #require(
@@ -165,7 +194,7 @@ struct ProfileTrainingSummaryTests {
         #expect(summary.weeklyActiveMinutes == 45)
         #expect(summary.earnedAchievementCount == 2)
         #expect(summary.achievements.first(where: { $0.id == "ten-in-a-row" })?.isEarned == true)
-        #expect(summary.achievements.first(where: { $0.id == "bodyweight-bench" })?.isEarned == true)
+        #expect(summary.achievements.first(where: { $0.id == "bench-press-60kg" })?.isEarned == true)
         #expect(summary.achievements.first(where: { $0.id == "five-6am-sessions" })?.isEarned == false)
         #expect(summary.achievements.first(where: { $0.id == "100k-lb-month" })?.isEarned == false)
         #expect(summary.yearSummaryText == "2 workouts logged. Keep the run going.")

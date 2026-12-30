@@ -370,10 +370,10 @@ final class WorkoutPlanManager {
                     targetWeight: "95 lbs", muscleGroups: ["Shoulders", "Triceps"]),
                 PlannedExercise(
                     name: "Incline Dumbbell Press", category: .push, sets: 3, reps: "10",
-                    targetWeight: "50 lbs", muscleGroups: ["Upper Chest"]),
+                    targetWeight: "50 lbs", muscleGroups: ["Upper Chest"], equipmentRequired: .dumbbell),
                 PlannedExercise(
                     name: "Tricep Pushdowns", category: .push, sets: 3, reps: "12",
-                    targetWeight: "40 lbs", muscleGroups: ["Triceps"]),
+                    targetWeight: "40 lbs", muscleGroups: ["Triceps"], equipmentRequired: .cable),
             ]
         case .pull:
             return [
@@ -382,13 +382,13 @@ final class WorkoutPlanManager {
                     muscleGroups: ["Back", "Hamstrings", "Glutes"]),
                 PlannedExercise(
                     name: "Pull-ups", category: .pull, sets: 4, reps: "8",
-                    muscleGroups: ["Lats", "Biceps"]),
+                    muscleGroups: ["Lats", "Biceps"], equipmentRequired: .bodyweight),
                 PlannedExercise(
                     name: "Barbell Row", category: .pull, sets: 3, reps: "8",
                     targetWeight: "135 lbs", muscleGroups: ["Back", "Biceps"]),
                 PlannedExercise(
                     name: "Face Pulls", category: .pull, sets: 3, reps: "15",
-                    targetWeight: "30 lbs", muscleGroups: ["Rear Delts", "Traps"]),
+                    targetWeight: "30 lbs", muscleGroups: ["Rear Delts", "Traps"], equipmentRequired: .cable),
             ]
         case .legs:
             return [
@@ -400,10 +400,10 @@ final class WorkoutPlanManager {
                     targetWeight: "135 lbs", muscleGroups: ["Hamstrings", "Glutes"]),
                 PlannedExercise(
                     name: "Leg Press", category: .legs, sets: 3, reps: "12",
-                    targetWeight: "270 lbs", muscleGroups: ["Quads"]),
+                    targetWeight: "270 lbs", muscleGroups: ["Quads"], equipmentRequired: .machine),
                 PlannedExercise(
                     name: "Calf Raises", category: .legs, sets: 4, reps: "15",
-                    targetWeight: "100 lbs", muscleGroups: ["Calves"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Calves"], equipmentRequired: .machine),
             ]
         case .upper:
             return [
@@ -418,7 +418,7 @@ final class WorkoutPlanManager {
                     targetWeight: "65 lbs", muscleGroups: ["Shoulders"]),
                 PlannedExercise(
                     name: "Lat Pulldown", category: .pull, sets: 3, reps: "10",
-                    targetWeight: "100 lbs", muscleGroups: ["Lats"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Lats"], equipmentRequired: .cable),
             ]
         case .lower:
             return [
@@ -427,13 +427,13 @@ final class WorkoutPlanManager {
                     muscleGroups: ["Quads", "Glutes"]),
                 PlannedExercise(
                     name: "Leg Curl", category: .legs, sets: 3, reps: "12",
-                    targetWeight: "80 lbs", muscleGroups: ["Hamstrings"]),
+                    targetWeight: "80 lbs", muscleGroups: ["Hamstrings"], equipmentRequired: .machine),
                 PlannedExercise(
                     name: "Hip Thrust", category: .legs, sets: 3, reps: "10",
                     targetWeight: "135 lbs", muscleGroups: ["Glutes"]),
                 PlannedExercise(
                     name: "Calf Raises", category: .legs, sets: 3, reps: "15",
-                    targetWeight: "100 lbs", muscleGroups: ["Calves"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Calves"], equipmentRequired: .machine),
             ]
         case .fullBody:
             return [
@@ -454,7 +454,7 @@ final class WorkoutPlanManager {
             return [
                 PlannedExercise(
                     name: "Treadmill Run", category: .cardio, sets: 1, reps: "30 min",
-                    muscleGroups: ["Cardio"])
+                    muscleGroups: ["Cardio"], equipmentRequired: .machine)
             ]
         case .rest:
             return []
