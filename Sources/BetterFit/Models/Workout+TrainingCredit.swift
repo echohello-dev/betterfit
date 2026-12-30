@@ -48,3 +48,18 @@ public extension Workout {
         return exercises.filter(\.hasPerformedWork)
     }
 }
+
+extension Workout {
+    enum CompletionAction {
+        case ignoreStale, saveOnly, firstCredit
+
+        var writesHealthKit: Bool { self == .firstCredit }
+    }
+
+    func completionAction(in history: [Workout]) -> CompletionAction {
+        if history.contains(where: { $0.id == id && $0.earnsTrainingCredit }) {
+            return earnsTrainingCredit ? .saveOnly : .ignoreStale
+        }
+        return earnsTrainingCredit ? .firstCredit : .saveOnly
+    }
+}

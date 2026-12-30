@@ -231,16 +231,9 @@ public class BetterFit {
     public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) {
         autoTrackingService.stopTracking()
 
-        // Record in history (replace if same ID already exists so retries don't duplicate)
-        let (history, alreadyCredited) = withWorkoutHistory { currentWorkouts in
-            let credited = currentWorkouts.contains { $0.id == workout.id && $0.earnsTrainingCredit }
-            currentWorkouts.removeAll { $0.id == workout.id }
-            currentWorkouts.append(workout)
-            return (currentWorkouts, credited)
-        }
-
-        // A replacement may contain the first logged set for this ID.
-        let earnsCredit = !alreadyCredited && workout.earnsTrainingCredit
+        let (history, action) = recordCompletion(workout)
+        guard action != .ignoreStale else { return }
+        let earnsCredit = action == .firstCredit
         if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
@@ -251,7 +244,7 @@ public class BetterFit {
                 }
             }
         }
-        let writesHealthKit = saveToHealthKit && earnsCredit
+        let writesHealthKit = saveToHealthKit && action.writesHealthKit
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
@@ -432,6 +425,18 @@ public class BetterFit {
     }
 
     // MARK: - Private Helpers
+
+    private func recordCompletion(_ workout: Workout) -> ([Workout], Workout.CompletionAction) {
+        // A stale draft must never erase the logged sets that establish prior credit.
+        return withWorkoutHistory { currentWorkouts in
+            let action = workout.completionAction(in: currentWorkouts)
+            if action != .ignoreStale {
+                currentWorkouts.removeAll { $0.id == workout.id }
+                currentWorkouts.append(workout)
+            }
+            return (currentWorkouts, action)
+        }
+    }
 
     private func withWorkoutHistory<Result>(
         _ operation: (inout [Workout]) -> Result
