@@ -348,7 +348,7 @@ final class WorkoutPlanManager {
                     muscleGroups: ["Back", "Hamstrings", "Glutes"]),
                 PlannedExercise(
                     name: "Pull-ups", category: .pull, sets: 4, reps: "8",
-                    muscleGroups: ["Lats", "Biceps"], equipmentRequired: .bodyweight),
+                    muscleGroups: ["Lats", "Biceps"], equipmentRequired: .other),
                 PlannedExercise(
                     name: "Barbell Row", category: .pull, sets: 3, reps: "8",
                     targetWeight: "135 lbs", muscleGroups: ["Back", "Biceps"]),

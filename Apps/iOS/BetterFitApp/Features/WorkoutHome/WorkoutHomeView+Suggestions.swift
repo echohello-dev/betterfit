@@ -30,14 +30,22 @@ extension WorkoutHomeView {
         let availableEquipment = gymProfiles.active.equipment
         guard !availableEquipment.isEmpty else { return [] }
 
+        var seenTypes: Set<WorkoutType> = []
+
+        if let todayType = workoutType, !exercises.isEmpty {
+            seenTypes.insert(todayType)
+        }
+
         var options: [HomeSessionOption] = []
         for candidate in suggestionCandidates() {
+            guard !seenTypes.contains(candidate.type) else { continue }
             let compatible = compatibleExercises(
                 for: candidate.type,
                 equipment: availableEquipment,
                 savedExercises: candidate.savedExercises
             )
             guard !compatible.isEmpty else { continue }
+            seenTypes.insert(candidate.type)
             options.append(makeSuggestedOption(candidate: candidate, exercises: compatible))
             if options.count == 3 { break }
         }
@@ -89,11 +97,6 @@ extension WorkoutHomeView {
 
     private func suggestionCandidates() -> [SuggestionCandidate] {
         var candidates: [SuggestionCandidate] = []
-        var seenTypes: Set<WorkoutType> = []
-
-        if let todayType = workoutType, !exercises.isEmpty {
-            seenTypes.insert(todayType)
-        }
 
         if let manager = planManager {
             let calendar = Calendar.current
@@ -101,10 +104,9 @@ extension WorkoutHomeView {
             if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
                let endDate = calendar.date(byAdding: .day, value: 6, to: today) {
                 for day in manager.getPlanDays(from: tomorrow, to: endDate) {
-                    guard !day.isRest, let type = day.workoutType, !seenTypes.contains(type) else {
+                    guard !day.isRest, let type = day.workoutType else {
                         continue
                     }
-                    seenTypes.insert(type)
                     candidates.append(
                         SuggestionCandidate(
                             type: type,
@@ -118,8 +120,7 @@ extension WorkoutHomeView {
         }
 
         let fallbackTypes: [WorkoutType] = [.fullBody, .upper, .lower, .push, .pull, .legs]
-        for type in fallbackTypes where !seenTypes.contains(type) {
-            seenTypes.insert(type)
+        for type in fallbackTypes {
             candidates.append(
                 SuggestionCandidate(type: type, name: "\(type.rawValue) Day", dayLabel: nil)
             )
