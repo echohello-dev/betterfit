@@ -25,6 +25,54 @@ final class SupabasePersistenceTests: XCTestCase {
         Exercise(name: "Bench Press", equipmentRequired: .barbell, muscleGroups: [.chest])
     }
 
+    func testEmptyQuickWorkoutRetainsNoCreditAfterSync() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        let quick = Workout(name: "Quick workout", duration: 90, isCompleted: true, tracksSets: true)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", longestStreak: 7))
+        XCTAssertFalse(quick.earnsTrainingCredit)
+        try await cloud.saveWorkout(quick)
+        XCTAssertEqual(stub.rows("workouts").first?["tracks_sets"] as? Bool, true)
+        XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+
+        let app = BetterFit(persistenceService: try await service(stub, alice))
+        await app.initialLoad?.value
+        let restored = try XCTUnwrap(app.getWorkoutHistory().first)
+        XCTAssertEqual(restored.id, quick.id)
+        XCTAssertEqual(restored.tracksSets, true)
+        XCTAssertFalse(restored.earnsTrainingCredit)
+        XCTAssertEqual(app.socialManager.getCurrentStreak(), 0)
+        XCTAssertEqual(app.socialManager.getLongestStreak(), 7)
+        XCTAssertNil(app.socialManager.getLastWorkoutDate())
+    }
+
+    func testLegacySchemaKeepsTaggedWorkoutPendingUntilRetry() async throws {
+        let stub = SupabaseStub()
+        stub.useLegacySchema(true)
+        let cloud = try await service(stub, alice)
+        let quick = Workout(name: "Quick workout", date: day, duration: 90, isCompleted: true, tracksSets: true)
+        let legacy = Workout(name: "Quick workout", date: day, duration: 90, isCompleted: true)
+        try await cloud.saveWorkout(legacy)
+        do {
+            try await cloud.saveWorkout(quick)
+            XCTFail("An unsupported marker must not be silently discarded")
+        } catch {}
+        XCTAssertEqual(cloud.pendingWorkouts(), [quick])
+        XCTAssertEqual(stub.rows("workouts").count, 1)
+        XCTAssertNil(stub.rows("workouts").first?["tracks_sets"])
+
+        stub.useLegacySchema(false)
+        let app = BetterFit(persistenceService: try await service(stub, alice))
+        await app.initialLoad?.value
+        XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+        let cardio = Workout(name: "Run", duration: 90, isCompleted: true, tracksSets: false)
+        try await cloud.saveWorkout(cardio)
+        let history = try await cloud.getWorkouts()
+        XCTAssertEqual(history.count, 3)
+        XCTAssertEqual(history.first { $0.id == cardio.id }?.tracksSets, false)
+        XCTAssertEqual(Set(history.filter(\.earnsTrainingCredit).map(\.id)), [legacy.id, cardio.id])
+    }
+
     func testWorkoutRoundTripsNestedDateAndOptionalFields() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub, alice)
