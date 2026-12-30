@@ -21,14 +21,37 @@ def pick_udid(devices: list[dict], preferred_names: Iterable[str], contains: Opt
     return (devices[0].get("udid") or "") if devices else ""
 
 
+def devices_for_runtime(runtimes: dict, runtime: str) -> list[dict]:
+    if runtime != "latest-ios":
+        return runtimes.get(runtime) or []
+
+    prefix = "com.apple.CoreSimulator.SimRuntime.iOS-"
+    candidates = []
+    for key, devices in runtimes.items():
+        if not key.startswith(prefix):
+            continue
+        parts = key[len(prefix):].split("-")
+        if not all(part.isdigit() for part in parts):
+            continue
+        phones = [
+            device for device in devices
+            if device.get("isAvailable", True)
+            and "iPhone" in (device.get("deviceTypeIdentifier") or device.get("name", ""))
+        ]
+        if phones:
+            candidates.append((tuple(map(int, parts)), phones))
+    return max(candidates, key=lambda item: item[0])[1] if candidates else []
+
+
 def main() -> int:
+
     parser = argparse.ArgumentParser(
         description="Pick a preferred simulator device UDID from `xcrun simctl list devices available -j`."
     )
     parser.add_argument(
         "--runtime",
         required=True,
-        help='Simulator runtime identifier (e.g. "com.apple.CoreSimulator.SimRuntime.iOS-26-2")',
+        help='latest-ios for the newest installed iPhone runtime, or a simulator runtime identifier (e.g. "com.apple.CoreSimulator.SimRuntime.iOS-26-2")',
     )
     parser.add_argument(
         "--prefer",
@@ -85,7 +108,8 @@ def main() -> int:
         sys.stderr.write("simctl_pick_udid.py: failed to parse JSON output from `xcrun simctl list`.\n")
         return 4
 
-    devices = (data.get("devices", {}) or {}).get(args.runtime, []) or []
+    runtimes = data.get("devices") or {}
+    devices = devices_for_runtime(runtimes, args.runtime)
     udid = pick_udid(devices, args.prefer, args.contains)
     sys.stdout.write(udid)
     return 0
