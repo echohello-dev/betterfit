@@ -51,7 +51,7 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     // MARK: - Workouts
 
     /// Wrapper to include user_id when saving workouts
-    private struct WorkoutRecord: Encodable {
+    struct WorkoutRecord: Encodable {
         let id: UUID
         let userId: UUID
         let name: String
@@ -60,6 +60,19 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         let duration: TimeInterval?
         let isCompleted: Bool
         let templateId: UUID?
+        let tracksSets: Bool?
+
+        init(_ workout: Workout, userId: UUID) {
+            id = workout.id
+            self.userId = userId
+            name = workout.name
+            exercises = workout.exercises
+            date = workout.date
+            duration = workout.duration
+            isCompleted = workout.isCompleted
+            templateId = workout.templateId
+            tracksSets = workout.tracksSets
+        }
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -70,54 +83,51 @@ public final class SupabasePersistenceService: PersistenceProtocol {
             case duration
             case isCompleted = "is_completed"
             case templateId = "template_id"
+            case tracksSets = "tracks_sets"
         }
     }
 
     public func saveWorkout(_ workout: Workout) async throws {
         let userId = try await getCurrentUserId()
-        let record = WorkoutRecord(
-            id: workout.id,
-            userId: userId,
-            name: workout.name,
-            exercises: workout.exercises,
-            date: workout.date,
-            duration: workout.duration,
-            isCompleted: workout.isCompleted,
-            templateId: workout.templateId
-        )
+        let record = WorkoutRecord(workout, userId: userId)
         try await client
             .from(Tables.workouts)
             .upsert(record)
             .execute()
     }
 
+    static func decodeWorkouts(_ data: Data) throws -> [Workout] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
+        return try decoder.decode([Workout].self, from: data)
+    }
+
     public func getWorkouts() async throws -> [Workout] {
-        let response: [Workout] =
-            try await client
+        let data = try await client
             .from(Tables.workouts)
             .select()
             .order("date", ascending: false)
             .execute()
-            .value
+            .data
 
-        return response
+        return try Self.decodeWorkouts(data)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
         let startStr = ISO8601DateFormatter().string(from: startDate)
         let endStr = ISO8601DateFormatter().string(from: endDate)
 
-        let response: [Workout] =
-            try await client
+        let data = try await client
             .from(Tables.workouts)
             .select()
             .gte("date", value: startStr)
             .lte("date", value: endStr)
             .order("date", ascending: false)
             .execute()
-            .value
+            .data
 
-        return response
+        return try Self.decodeWorkouts(data)
     }
 
     public func deleteWorkout(_ workoutId: UUID) async throws {

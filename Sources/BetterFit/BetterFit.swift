@@ -197,7 +197,9 @@ public class BetterFit {
 
     /// Start a new workout
     public func startWorkout(_ workout: Workout) {
-        autoTrackingService.startTracking(workout: workout)
+        var session = workout
+        if session.plannedSetCount > 0 { session.tracksSets = true }
+        autoTrackingService.startTracking(workout: session)
 
         // Schedule smart notifications
         scheduleWorkoutNotifications()
