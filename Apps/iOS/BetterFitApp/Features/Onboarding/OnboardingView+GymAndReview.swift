@@ -19,10 +19,6 @@ extension OnboardingView {
                 locationNameField
                 equipmentPresetsSection
 
-                if showEquipmentGuardNotice {
-                    equipmentGuardBanner
-                }
-
                 VStack(spacing: 0) {
                     BFSectionRule(
                         label: "Equipment",
@@ -44,14 +40,26 @@ extension OnboardingView {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            OnboardingFooterDock(
-                primaryTitle: "Preview my plan",
-                primaryIdentifier: "onboarding-next-button",
-                primaryAction: { advance(to: .review) },
-                secondaryTitle: "Skip gym setup",
-                secondaryIdentifier: "onboarding-skip-gym",
-                secondaryAction: finishSkippingGym
-            )
+            VStack(spacing: 0) {
+                if showEquipmentGuardNotice {
+                    equipmentGuardBanner
+                        .padding(.horizontal, BFSpacing.pageHorizontal)
+                        .padding(.top, BFSpacing.md)
+                        .padding(.bottom, BFSpacing.xs)
+                        .background(BFColors.background(for: scheme))
+                        .overlay(alignment: .top) {
+                            BFDivider()
+                        }
+                }
+                OnboardingFooterDock(
+                    primaryTitle: "Preview my plan",
+                    primaryIdentifier: "onboarding-next-button",
+                    primaryAction: { advance(to: .review) },
+                    secondaryTitle: "Skip gym setup",
+                    secondaryIdentifier: "onboarding-skip-gym",
+                    secondaryAction: finishSkippingGym
+                )
+            }
         }
     }
 

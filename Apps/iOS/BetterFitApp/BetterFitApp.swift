@@ -141,7 +141,7 @@ struct BetterFitApp: App {
     // MARK: - BetterFit Initialization
 
     private func initializeBetterFitWithLocalPersistence() {
-        let localPersistence = LocalPersistenceService()
+        let localPersistence = LocalPersistenceService(userDefaults: setupDefaults)
         initializeBetterFit(persistenceService: localPersistence)
     }
 
@@ -153,13 +153,10 @@ struct BetterFitApp: App {
     private func initializeBetterFit(persistenceService: PersistenceProtocol) {
         let instance = BetterFit(persistenceService: persistenceService)
         instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
-        if let setup = TrainingSetup.load(from: setupDefaults),
-           instance.planManager.getActivePlan() == nil {
-            let plan = setup.makeTrainingPlan(createdDate: setup.startDate ?? .now)
-            instance.planManager.addPlan(plan)
-            instance.planManager.setActivePlan(plan.id)
-        }
         betterFit = instance
+        Task {
+            await instance.restoreTrainingPlan(from: setupDefaults)
+        }
     }
 
     // MARK: - Onboarding and account
@@ -167,6 +164,7 @@ struct BetterFitApp: App {
     private func finishOnboarding(setup: TrainingSetup, unit: WeightUnitSetting, gym: GymProfile?) {
         var savedSetup = setup
         savedSetup.startDate = .now
+        savedSetup.preferences.planID = UUID()
         savedSetup.save(to: setupDefaults)
         setupDefaults.set(unit.rawValue, forKey: WeightUnitSetting.storageKey)
         if let gym {
@@ -181,11 +179,8 @@ struct BetterFitApp: App {
             betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
         }
         if let betterFit {
-            let plan = savedSetup.makeTrainingPlan(createdDate: savedSetup.startDate ?? .now)
-            betterFit.planManager.addPlan(plan)
-            betterFit.planManager.setActivePlan(plan.id)
             Task {
-                try? await betterFit.persistenceService.savePlan(plan)
+                await betterFit.restoreTrainingPlan(from: setupDefaults)
             }
         }
         hasCompletedOnboarding = true

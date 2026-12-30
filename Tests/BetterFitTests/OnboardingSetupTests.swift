@@ -112,6 +112,49 @@ struct OnboardingSetupTests {
         #expect(counts == [4, 5, 6, 7])
     }
 
+    @Test("Extra full-body slots are shared one per movement group", arguments: [
+        (TrainingExperience.intermediate, 45),
+        (TrainingExperience.beginner, 60),
+    ])
+    func fillIsRoundRobin(experience: TrainingExperience, minutes: Int) {
+        let exercises = TrainingSetupPreferences(
+            experience: experience,
+            workoutDurationMinutes: minutes
+        ).prescribeExercises(for: .fullBody, equipment: Set(Equipment.allCases))
+        let counts = Dictionary(grouping: exercises, by: \.group).mapValues(\.count)
+
+        #expect(counts == [.legs: 2, .push: 2, .pull: 1])
+    }
+
+    @Test("Bodyweight only never needs a bar", arguments: PlannedSessionKind.allCases)
+    func bodyweightNeedsNoBar(kind: PlannedSessionKind) {
+        let barDependent: Set<String> = ["Pull-up", "Chin-up", "Hanging leg raise", "Tricep dips"]
+
+        for minutes in WorkoutDurationOption.allCases.map(\.minutes) {
+            let exercises = TrainingSetupPreferences(
+                experience: .advanced,
+                workoutDurationMinutes: minutes
+            ).prescribeExercises(for: kind, equipment: [.bodyweight])
+
+            #expect(barDependent.isDisjoint(with: exercises.map(\.name)))
+            #expect(exercises.count >= 3)
+        }
+    }
+
+    @Test("A day keeps its duration when its exercises change")
+    func dayDurationResolution() {
+        func resolve(_ requested: Int?, _ current: Int?, _ configured: Int?, rest: Bool = false) -> Int? {
+            TrainingSetupPreferences.dayDurationMinutes(
+                requested: requested, current: current, configured: configured, isRest: rest)
+        }
+
+        #expect(resolve(nil, 60, 45) == 60)
+        #expect(resolve(30, 60, 45) == 30)
+        #expect(resolve(nil, nil, 45) == 45)
+        #expect(resolve(nil, nil, nil) == nil)
+        #expect(resolve(nil, 60, 45, rest: true) == nil)
+    }
+
     @Test("Days per week and split control weekly schedule and Day 0 training day")
     func scheduleMatchesDaysAndSplit() {
         let setup = TrainingSetupPreferences(daysPerWeek: 4, split: .upperLower)

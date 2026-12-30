@@ -14,6 +14,8 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
     public var split: TrainingSplit
     public var workoutDurationMinutes: Int
     public var startDate: Date?
+    /// Identifies the training plan built from this setup, so relaunches restore it.
+    public var planID: UUID?
 
     public var isNewToTraining: Bool {
         get { experience.isNewToTraining }
@@ -51,6 +53,7 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
         case split
         case workoutDurationMinutes
         case startDate
+        case planID
     }
 
     public init(from decoder: Decoder) throws {
@@ -73,6 +76,7 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
             ?? Self.defaultDurationMinutes
         self.workoutDurationMinutes = Self.clampedDuration(rawDuration)
         self.startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        self.planID = try container.decodeIfPresent(UUID.self, forKey: .planID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -84,6 +88,7 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
         try container.encode(split, forKey: .split)
         try container.encode(Self.clampedDuration(workoutDurationMinutes), forKey: .workoutDurationMinutes)
         try container.encodeIfPresent(startDate, forKey: .startDate)
+        try container.encodeIfPresent(planID, forKey: .planID)
     }
 
     // MARK: - Persistence
@@ -106,6 +111,17 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
     }
 
     // MARK: - Validation & Schedule
+
+    /// Target minutes for a plan day after an edit. `requested` is an explicit change (such as
+    /// trimming); otherwise the day keeps its own duration, whatever its exercise count.
+    public static func dayDurationMinutes(
+        requested: Int?,
+        current: Int?,
+        configured: Int?,
+        isRest: Bool
+    ) -> Int? {
+        isRest ? nil : requested ?? current ?? configured
+    }
 
     public static func clampedDays(_ days: Int) -> Int {
         min(max(days, 1), 7)
@@ -144,6 +160,7 @@ public struct TrainingSetupPreferences: Codable, Equatable, Sendable {
             TrainingWeek(weekNumber: weekNumber, workouts: [], notes: summary)
         }
         return TrainingPlan(
+            id: planID ?? UUID(),
             name: "\(split.rawValue) · \(goal.onboardingTitle)",
             description: "\(experience.title) · \(clamped) days/week · \(workoutDurationMinutes) min",
             weeks: weeks,
