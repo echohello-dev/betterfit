@@ -238,6 +238,7 @@ struct RootTabView: View {
             completedWorkout.isCompleted = true
             completedWorkout.duration = Date.now.timeIntervalSince(workout.date)
             betterFit.completeWorkout(completedWorkout)
+            planManager.markDayCompleted(for: completedWorkout)
         }
         activeWorkoutId = nil
         showActiveSession = false
