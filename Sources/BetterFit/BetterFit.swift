@@ -45,8 +45,7 @@ public class BetterFit {
     // Both remote rows store a best streak. Never replace an unread row with an estimate.
     private let remoteReadLock = NSLock()
     private var remoteReads = (profile: false, streak: false)
-    private var pendingProfileCount = 0
-    private var pendingStreakDates: [Date] = []
+    private var progress: WorkoutProgressJournal
     private var remoteProgressTask: Task<Void, Never>?
 
     // MARK: - Initialization
@@ -55,6 +54,7 @@ public class BetterFit {
         // Default to local persistence (guest mode) if none provided
         self.persistenceService = persistenceService ?? LocalPersistenceService()
 
+        self.progress = WorkoutProgressJournal(store: self.persistenceService)
         self.planManager = PlanManager()
         self.templateManager = TemplateManager()
         self.equipmentSwapManager = EquipmentSwapManager()
@@ -118,6 +118,7 @@ public class BetterFit {
         }
 
         await readMissingProgress()
+        await flushPendingProgress()
         if didLoadWorkouts || remoteReads.streak {
             notifyHistoryDidChange()
         }
@@ -234,10 +235,8 @@ public class BetterFit {
         // Update streak
         if isNew {
             remoteReadLock.withLock {
-                socialManager.recordWorkout(date: workout.date)
-                if !(persistenceService is LocalPersistenceService) {
-                    if !remoteReads.profile { pendingProfileCount += 1 }
-                    if !remoteReads.streak { pendingStreakDates.append(workout.date) }
+                if persistenceService is LocalPersistenceService || progress.record(workout) {
+                    socialManager.recordWorkout(date: workout.date)
                 }
             }
         }
@@ -455,13 +454,11 @@ private extension BetterFit {
             do {
                 let saved = try await persistenceService.getUserProfile()
                 remoteReadLock.withLock {
-                    if var profile = saved {
-                        profile.totalWorkouts += pendingProfileCount
-                        if remoteReads.streak { profile.currentStreak = socialManager.getCurrentStreak() }
-                        profile.longestStreak = max(profile.longestStreak, socialManager.getLongestStreak())
-                        socialManager.updateUserProfile(profile)
-                    }
-                    pendingProfileCount = 0
+                    var profile = saved ?? socialManager.getUserProfile()
+                    profile.totalWorkouts = progress.reconciledTotal(saved: saved?.totalWorkouts ?? 0)
+                    if remoteReads.streak { profile.currentStreak = socialManager.getCurrentStreak() }
+                    profile.longestStreak = max(profile.longestStreak, socialManager.getLongestStreak())
+                    socialManager.updateUserProfile(profile)
                     remoteReads.profile = true
                 }
             } catch {
@@ -472,13 +469,14 @@ private extension BetterFit {
         if !remoteReads.streak {
             let saved = try? await persistenceService.getStreakData()
             remoteReadLock.withLock {
+                let previous = socialManager.getUserProfile()
                 if let saved, saved.lastWorkoutDate != nil || saved.currentStreak > 0 || saved.longestStreak > 0 {
                     var streak = Streak(
                         currentStreak: saved.currentStreak,
                         longestStreak: max(saved.longestStreak, socialManager.getUserProfile().longestStreak),
                         lastWorkoutDate: saved.lastWorkoutDate
                     )
-                    for date in pendingStreakDates.sorted() where date > (streak.lastWorkoutDate ?? .distantPast) {
+                    for date in progress.streakDates where date > (streak.lastWorkoutDate ?? .distantPast) {
                         streak.updateWithWorkout(date: date)
                     }
                     restoreStreak((streak.currentStreak, streak.longestStreak, streak.lastWorkoutDate),
@@ -487,8 +485,10 @@ private extension BetterFit {
                     restoreStreak((0, 0, nil), fallbackWorkouts: getWorkoutHistory())
                 }
                 if saved != nil {
-                    pendingStreakDates.removeAll()
                     remoteReads.streak = true
+                    if remoteReads.profile && previous != socialManager.getUserProfile() {
+                        progress.refreshProfileCounters(total: previous.totalWorkouts)
+                    }
                 }
             }
         }
@@ -496,17 +496,47 @@ private extension BetterFit {
 
     func saveRemoteProgress() async {
         await readMissingProgress()
-        let (profile, lastDate) = remoteReadLock.withLock {
-            (socialManager.getUserProfile(), socialManager.getLastWorkoutDate())
-        }
-        if remoteReads.profile {
-            try? await persistenceService.saveUserProfile(profile)
-        }
-        if remoteReads.streak {
-            try? await persistenceService.saveStreakData(
-                currentStreak: profile.currentStreak, longestStreak: profile.longestStreak, lastWorkoutDate: lastDate
+        await flushPendingProgress()
+        try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+    }
+
+    private struct ProgressSnapshot {
+        let profile: UserProfile
+        let lastDate: Date?
+        let profileIDs: Set<UUID>
+        let streakIDs: Set<UUID>
+    }
+
+    func flushPendingProgress() async {
+        // A finish during either write must not be acknowledged by this snapshot.
+        let snapshot = remoteReadLock.withLock {
+            let profile = socialManager.getUserProfile()
+            let ids = remoteReads.profile ? progress.profileIDs : []
+            if !ids.isEmpty { progress.prepareProfile(total: profile.totalWorkouts, ids: ids) }
+            return ProgressSnapshot(
+                profile: profile, lastDate: socialManager.getLastWorkoutDate(),
+                profileIDs: ids, streakIDs: remoteReads.streak ? progress.streakIDs : []
             )
         }
-        try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+        if !snapshot.profileIDs.isEmpty {
+            do {
+                try await persistenceService.saveUserProfile(snapshot.profile)
+                remoteReadLock.withLock { progress.acknowledge(.profile, ids: snapshot.profileIDs) }
+            } catch {
+                print("Profile progress remains pending: \(error)")
+            }
+        }
+        if !snapshot.streakIDs.isEmpty {
+            do {
+                try await persistenceService.saveStreakData(
+                    currentStreak: snapshot.profile.currentStreak,
+                    longestStreak: snapshot.profile.longestStreak,
+                    lastWorkoutDate: snapshot.lastDate
+                )
+                remoteReadLock.withLock { progress.acknowledge(.streak, ids: snapshot.streakIDs) }
+            } catch {
+                print("Streak progress remains pending: \(error)")
+            }
+        }
     }
 }

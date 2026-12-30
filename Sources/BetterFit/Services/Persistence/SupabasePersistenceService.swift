@@ -4,7 +4,9 @@ import Supabase
 
 /// Supabase persistence service using PostgreSQL
 /// Used for authenticated users (cloud sync)
-public final class SupabasePersistenceService: PersistenceProtocol {
+public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+    let progressAccountID: UUID?
+    let progressRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     private let client: SupabaseClient
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -24,13 +26,15 @@ public final class SupabasePersistenceService: PersistenceProtocol {
 
     public init(supabaseClient: SupabaseClient) {
         self.client = supabaseClient
+        progressAccountID = supabaseClient.auth.currentUser?.id
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
     }
 
     // MARK: - Helpers
 
     /// Gets the current authenticated user's ID
     private func getCurrentUserId() async throws -> UUID {
-        guard let user = client.auth.currentUser else {
+        guard let user = client.auth.currentUser, user.id == progressAccountID else {
             throw PersistenceError.notAuthenticated
         }
         return user.id
@@ -308,15 +312,14 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     }
 
     public func getUserProfile() async throws -> UserProfile? {
-        let response: [UserProfile] =
-            try await client
+        let data = try await client
             .from(Tables.userProfiles)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .limit(1)
             .execute()
-            .value
-
-        return response.first
+            .data
+        return try decoder.decode([UserProfile].self, from: data).first
     }
 
     // MARK: - Body Map Recovery
@@ -417,6 +420,7 @@ extension SupabasePersistenceService {
             try await client
             .from(Tables.streaks)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .limit(1)
             .execute()
             .value
