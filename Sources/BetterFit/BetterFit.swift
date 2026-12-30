@@ -43,6 +43,9 @@ public class BetterFit {
     private var workoutHistory: [Workout] = []
     private(set) var initialLoad: Task<Void, Never>?
     private let workoutHistoryLock = NSLock()
+    // Both remote rows store a best streak. Never replace an unread row with an estimate.
+    private let remoteReadLock = NSLock()
+    private var remoteReads = (profile: false, streak: false)
 
     // MARK: - Initialization
 
@@ -108,11 +111,17 @@ public class BetterFit {
         if let workouts = try? await persistenceService.getWorkouts() {
             mergePersistedWorkouts(workouts)
         }
-        if let profile = try? await persistenceService.getUserProfile() {
-            socialManager.updateUserProfile(profile)
+        do {
+            if let profile = try await persistenceService.getUserProfile() {
+                socialManager.updateUserProfile(profile)
+            }
+            remoteReadLock.withLock { remoteReads.profile = true }
+        } catch {
+            // Leave profile writes disabled when the remote best is unknown.
         }
         let streak = try? await persistenceService.getStreakData()
         restoreStreak(streak ?? (0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+        remoteReadLock.withLock { remoteReads.streak = streak != nil }
         notifyHistoryDidChange()
 
         if let plan = try? await persistenceService.getActivePlan() {
@@ -147,11 +156,12 @@ public class BetterFit {
             )
         } else {
             let creditedWorkouts = fallbackWorkouts.filter(\.earnsTrainingCredit)
-            guard !creditedWorkouts.isEmpty else { return }
+            let profileBest = socialManager.getUserProfile().longestStreak
+            guard !creditedWorkouts.isEmpty || profileBest > 0 else { return }
             let summary = WorkoutHistorySummary(workouts: creditedWorkouts, now: Date())
             socialManager.restoreStreak(
                 currentStreak: summary.streak,
-                longestStreak: summary.streak,
+                longestStreak: max(summary.streak, profileBest),
                 lastWorkoutDate: creditedWorkouts.map(\.date).max()
             )
         }
@@ -252,13 +262,18 @@ public class BetterFit {
                     _ = await healthKitService.saveWorkout(workout)
                 }
             }
+            let reads = remoteReadLock.withLock { remoteReads }
             Task {
-                try? await persistenceService.saveUserProfile(socialManager.getUserProfile())
-                try? await persistenceService.saveStreakData(
-                    currentStreak: socialManager.getCurrentStreak(),
-                    longestStreak: socialManager.getLongestStreak(),
-                    lastWorkoutDate: socialManager.getLastWorkoutDate()
-                )
+                if reads.profile {
+                    try? await persistenceService.saveUserProfile(socialManager.getUserProfile())
+                }
+                if reads.streak {
+                    try? await persistenceService.saveStreakData(
+                        currentStreak: socialManager.getCurrentStreak(),
+                        longestStreak: socialManager.getLongestStreak(),
+                        lastWorkoutDate: socialManager.getLastWorkoutDate()
+                    )
+                }
                 try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
             }
         }
