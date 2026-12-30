@@ -475,6 +475,32 @@ extension SupabasePersistenceTests {
 // MARK: - Cross-device progress
 
 extension SupabasePersistenceTests {
+    func testMissingCreditRPCLeavesJournalUntilNextLaunch() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        let file = try XCTUnwrap(cloud.progressFile)
+        stub.fail("credit_workouts")
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        XCTAssertTrue(app.completeWorkout(Workout(name: "Run", isCompleted: true), saveToHealthKit: false))
+        for _ in 0..<200 {
+            if stub.finishedWrites > 0 { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertGreaterThan(stub.finishedWrites, 0)
+        XCTAssertEqual(stub.rows("workouts").count, 1)
+        XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+        XCTAssertTrue(stub.rows("user_profiles").isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        stub.recover()
+        for _ in 0..<2 {
+            let restored = BetterFit(persistenceService: try await service(stub, alice))
+            await restored.initialLoad?.value
+            XCTAssertEqual(restored.socialManager.getUserProfile().totalWorkouts, 1)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
     func testDistinctDeviceFinishesSurviveRejectedProfileWrite() async throws {
         try await verifyProfileRecovery(lostReply: false)
     }

@@ -435,30 +435,6 @@ public class BetterFit {
         )
     }
 
-    // MARK: - Private Helpers
-
-    private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
-        // A stale draft must never erase the logged sets that establish prior credit.
-        return try withWorkoutHistory { currentWorkouts in
-            let action = workout.completionAction(in: currentWorkouts)
-            if action != .ignoreStale {
-                try (persistenceService as? SupabasePersistenceService)?.stage(workout, workoutDraftScope: scope)
-                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
-                currentWorkouts.removeAll { $0.id == workout.id }
-                currentWorkouts.append(workout)
-            }
-            return (currentWorkouts, action)
-        }
-    }
-
-    private func withWorkoutHistory<Result>(
-        _ operation: (inout [Workout]) throws -> Result
-    ) rethrows -> Result {
-        workoutHistoryLock.lock()
-        defer { workoutHistoryLock.unlock() }
-        return try operation(&workoutHistory)
-    }
-
     // MARK: - Health Integration
 
     /// Process motion data from Watch
@@ -483,6 +459,32 @@ public class BetterFit {
     }
 }
 
+// MARK: - Workout history
+
+extension BetterFit {
+    private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
+        // A stale draft must never erase the logged sets that establish prior credit.
+        return try withWorkoutHistory { currentWorkouts in
+            let action = workout.completionAction(in: currentWorkouts)
+            if action != .ignoreStale {
+                try (persistenceService as? SupabasePersistenceService)?.stage(workout, workoutDraftScope: scope)
+                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+                currentWorkouts.removeAll { $0.id == workout.id }
+                currentWorkouts.append(workout)
+            }
+            return (currentWorkouts, action)
+        }
+    }
+
+    private func withWorkoutHistory<Result>(
+        _ operation: (inout [Workout]) throws -> Result
+    ) rethrows -> Result {
+        workoutHistoryLock.lock()
+        defer { workoutHistoryLock.unlock() }
+        return try operation(&workoutHistory)
+    }
+}
+
 // MARK: - Remote workout progress
 
 private extension BetterFit {
@@ -494,7 +496,6 @@ private extension BetterFit {
                 let saved = try await persistenceService.getUserProfile()
                 remoteReadLock.withLock {
                     var profile = saved ?? socialManager.getUserProfile()
-                    profile.totalWorkouts = progress.reconciledTotal(saved: saved?.totalWorkouts ?? 0)
                     if remoteReads.streak { profile.currentStreak = socialManager.getCurrentStreak() }
                     profile.longestStreak = max(profile.longestStreak, socialManager.getLongestStreak())
                     socialManager.updateUserProfile(profile)
@@ -527,7 +528,7 @@ private extension BetterFit {
                 if saved != nil {
                     remoteReads.streak = true
                     if remoteReads.profile && previous != socialManager.getUserProfile() {
-                        progress.refreshProfileCounters(total: previous.totalWorkouts)
+                        progress.refreshProfileCounters()
                     }
                 }
             }
@@ -561,7 +562,6 @@ private extension BetterFit {
         let snapshot = remoteReadLock.withLock {
             let profile = socialManager.getUserProfile()
             let ids = remoteReads.profile ? progress.profileIDs : []
-            if !ids.isEmpty { progress.prepareProfile(total: profile.totalWorkouts, ids: ids) }
             return ProgressSnapshot(
                 profile: profile, lastDate: socialManager.getLastWorkoutDate(),
                 profileIDs: ids, streakIDs: remoteReads.streak ? progress.streakIDs : []
@@ -569,7 +569,16 @@ private extension BetterFit {
         }
         if !snapshot.profileIDs.isEmpty {
             do {
-                try await persistenceService.saveUserProfile(snapshot.profile)
+                if let owner = persistenceService as? WorkoutProgressOwner {
+                    let total = try await owner.creditWorkouts(snapshot.profileIDs, profile: snapshot.profile)
+                    remoteReadLock.withLock {
+                        var profile = socialManager.getUserProfile()
+                        profile.totalWorkouts = total
+                        socialManager.updateUserProfile(profile)
+                    }
+                } else {
+                    try await persistenceService.saveUserProfile(snapshot.profile)
+                }
                 remoteReadLock.withLock { progress.acknowledge(.profile, ids: snapshot.profileIDs) }
             } catch {
                 print("Profile progress remains pending: \(error)")

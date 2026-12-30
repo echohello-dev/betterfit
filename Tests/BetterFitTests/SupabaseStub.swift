@@ -15,16 +15,16 @@ final class SupabaseStub: @unchecked Sendable {
     var finishedWrites: Int { lock.withLock { recoveryWrites } }
     func loseProfileReply(_ enabled: Bool) { lock.withLock { dropProfileReply = enabled } }
 
-    private var failingTables: Set<String> = []
     private var disconnectedTables: Set<String> = []
+    func disconnect(_ tables: String...) { lock.withLock { disconnectedTables = Set(tables) } }
+    fileprivate func isDisconnected(_ table: String) -> Bool { lock.withLock { disconnectedTables.contains(table) } }
+    private var failingTables: Set<String> = []
     let host = "\(UUID().uuidString.lowercased()).invalid"
 
     init() { StubProtocol.register(self, host: host) }
 
     func useLegacySchema(_ enabled: Bool) { lock.withLock { legacySchema = enabled } }
     func fail(_ tables: String...) { lock.withLock { failingTables = Set(tables) } }
-    func disconnect(_ tables: String...) { lock.withLock { disconnectedTables = Set(tables) } }
-    fileprivate func isDisconnected(_ table: String) -> Bool { lock.withLock { disconnectedTables.contains(table) } }
     func recover() { lock.withLock { failingTables = [] } }
     func rows(_ table: String) -> [[String: Any]] { lock.withLock { tables[table] ?? [] } }
     func insert(_ row: [String: Any], into table: String) {
@@ -62,19 +62,23 @@ final class SupabaseStub: @unchecked Sendable {
             switch request.httpMethod {
             case "POST":
                 guard let json = try? JSONSerialization.jsonObject(with: body) else { return (400, Data()) }
+                if table == "credit_workouts" { return creditWorkouts(json) }
                 let incoming = (json as? [[String: Any]]) ?? [json as? [String: Any]].compactMap { $0 }
                 let key = query.first { $0.name == "on_conflict" }?.value ?? "id"
-                for row in incoming {
+                for var row in incoming {
                     if legacySchema, table == "workouts", row["tracks_sets"] != nil {
                         return (400, Data(#"{"code":"PGRST204","message":"Unknown column tracks_sets"}"#.utf8))
                     }
                     var stored = tables[table] ?? []
+                    if table == "workouts" {
+                        let existing = stored.first { $0["id"] as? String == row["id"] as? String }
+                        row["profile_credited"] = existing?["profile_credited"] as? Bool ?? false
+                    }
                     stored.removeAll { "\($0[key] ?? "")" == "\(row[key] ?? "")" }
                     stored.append(row)
                     tables[table] = stored
                 }
                 if table == "body_map_recovery" { recoveryWrites += 1 }
-                if table == "user_profiles", dropProfileReply { return (503, Data()) }
                 return (201, Data("[]".utf8))
             case "DELETE":
                 tables[table]?.removeAll(where: matches)
@@ -84,6 +88,41 @@ final class SupabaseStub: @unchecked Sendable {
                 return (200, (try? JSONSerialization.data(withJSONObject: found)) ?? Data())
             }
         }
+    }
+
+    // Called under the table lock so a rejected batch cannot partially commit.
+    private func creditWorkouts(_ json: Any) -> (Int, Data) {
+        if failingTables.contains("user_profiles") { return (500, Data()) }
+        guard let params = json as? [String: Any],
+              let user = params["p_user_id"] as? String,
+              let ids = params["p_workout_ids"] as? [String], !ids.isEmpty,
+              let profileID = params["p_profile_id"] as? String,
+              let username = params["p_username"] as? String,
+              let current = params["p_current_streak"] as? Int,
+              let longest = params["p_longest_streak"] as? Int else { return (400, Data()) }
+        var workouts = tables["workouts"] ?? []
+        let owned = workouts.indices.filter {
+            workouts[$0]["user_id"] as? String == user && ids.contains(workouts[$0]["id"] as? String ?? "")
+        }
+        guard owned.count == ids.count else { return (400, Data()) }
+        var profiles = tables["user_profiles"] ?? []
+        if !profiles.contains(where: { $0["user_id"] as? String == user }) {
+            profiles.append(["id": profileID, "user_id": user, "username": username, "active_challenges": []])
+        }
+        guard let index = profiles.firstIndex(where: { $0["user_id"] as? String == user }) else {
+            return (500, Data())
+        }
+        var total = profiles[index]["total_workouts"] as? Int ?? 0
+        for workoutIndex in owned where workouts[workoutIndex]["profile_credited"] as? Bool != true {
+            workouts[workoutIndex]["profile_credited"] = true
+            total += 1
+        }
+        profiles[index]["total_workouts"] = total
+        profiles[index]["current_streak"] = current
+        profiles[index]["longest_streak"] = max(longest, profiles[index]["longest_streak"] as? Int ?? 0)
+        tables["workouts"] = workouts
+        tables["user_profiles"] = profiles
+        return dropProfileReply ? (503, Data()) : (200, Data(String(total).utf8))
     }
 
     private func session(body: Data) -> Data {
@@ -134,7 +173,7 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
         }
         let url = request.url!
         let stub = Self.lock.withLock { Self.stubs[url.host!] }!
-        if stub.isDisconnected(url.lastPathComponent) {
+        if stub.isDisconnected(url.lastPathComponent == "credit_workouts" ? "user_profiles" : url.lastPathComponent) {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
