@@ -204,6 +204,39 @@ struct AsyncPersistenceLoadTests {
         #expect(restored.socialManager.getLongestStreak() == 20)
     }
 
+    @Test func sameIDReplacementCreditsOnlyTheFirstLoggedFinish() async throws {
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        let app = try await launch(store)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.saved.continuation.finish()
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+        var workout = remoteWorkout()
+        for attempt in 0...2 {
+            workout.exercises[0].sets[0].isCompleted = attempt > 0
+            app.completeWorkout(workout, saveToHealthKit: false)
+            let upload = await store.saved.stream.first { $0 == workout.id }
+            try #require(upload != nil)
+            var rows: [String] = []
+            for await (row, _) in store.writes.stream {
+                if row == "recovery" { break }
+                rows.append(row)
+            }
+            #expect(rows == (attempt == 1 ? ["profile", "streak"] : []))
+            #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == (attempt == 0 ? .recovered : .fatigued))
+            #expect(store.profile.totalWorkouts == (attempt == 0 ? 40 : 41))
+            #expect(store.streak.currentStreak == (attempt == 0 ? 2 : 3))
+        }
+
+        let restored = try await launch(store)
+        let history = restored.getWorkoutHistory()
+        #expect(history.map(\.id) == [workout.id])
+        #expect(WeeklyTargetsSummary(workouts: history).workoutsDone == 1)
+        #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+    }
+
     private func launch(_ store: PartialPersistenceService) async throws -> BetterFit {
         let (events, continuation) = AsyncStream<BetterFit>.makeStream()
         let token = NotificationCenter.default.addObserver(

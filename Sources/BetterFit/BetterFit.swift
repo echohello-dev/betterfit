@@ -227,15 +227,15 @@ public class BetterFit {
         autoTrackingService.stopTracking()
 
         // Record in history (replace if same ID already exists so retries don't duplicate)
-        let (history, isNew) = withWorkoutHistory { currentWorkouts in
-            let count = currentWorkouts.count
+        let (history, alreadyCredited) = withWorkoutHistory { currentWorkouts in
+            let credited = currentWorkouts.contains { $0.id == workout.id && $0.earnsTrainingCredit }
             currentWorkouts.removeAll { $0.id == workout.id }
             currentWorkouts.append(workout)
-            return (currentWorkouts, currentWorkouts.count > count)
+            return (currentWorkouts, credited)
         }
 
-        // Save every finish, but only record progress for a distinct credited workout.
-        let earnsCredit = isNew && workout.earnsTrainingCredit
+        // A replacement may contain the first logged set for this ID.
+        let earnsCredit = !alreadyCredited && workout.earnsTrainingCredit
         if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
