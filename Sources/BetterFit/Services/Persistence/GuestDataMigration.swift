@@ -13,19 +13,12 @@ public enum GuestDataMigration {
         guard !workouts.isEmpty else { return }
         let guestPlanID = TrainingSetupPreferences.load(from: defaults, scope: .guest)?.planID
 
-        // A retained record may already belong to a previous account. Report the first
-        // rejection after trying independent writes, without retrying across an auth change.
-        var firstError: Error?
+        // Recovery and streak describe the entire guest history. Stop before copying
+        // them if even one workout fails, including after a partial import.
         func write(_ operation: () async throws -> Void) async throws {
             try Task.checkCancellation()
             guard isCurrentAccount() else { throw CancellationError() }
-            do {
-                try await operation()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                firstError = firstError ?? error
-            }
+            try await operation()
         }
 
         for workout in workouts {
@@ -51,6 +44,5 @@ public enum GuestDataMigration {
                 lastWorkoutDate: streak.lastWorkoutDate
             )
         }
-        if let firstError { throw firstError }
     }
 }

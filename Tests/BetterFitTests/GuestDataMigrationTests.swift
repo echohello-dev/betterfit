@@ -5,7 +5,7 @@ import Testing
 @Suite("Standalone guest migration")
 @MainActor
 struct GuestDataMigrationTests {
-    @Test("Guest to A to B excludes the onboarding plan and attempts independent writes after collisions")
+    @Test("Guest to A to B excludes the onboarding plan and protects B after a workout conflict")
     func twoAccounts() async throws {
         let suite = "Migration.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -25,18 +25,22 @@ struct GuestDataMigrationTests {
         let accountA = MigrationRecorder()
         try await GuestDataMigration.copy(from: defaults, to: accountA) { true }
         let accountB = MigrationRecorder()
+        accountB.streak = 19
         accountB.ownedElsewhere = accountA.attempts
         await #expect(throws: MigrationRecorder.Conflict.self) {
             try await GuestDataMigration.copy(from: defaults, to: accountB) { true }
         }
-        for account in [accountA, accountB] {
-            #expect(account.attempts.count == 3)
-            #expect(account.attempts.contains(other.id))
-            #expect(!account.attempts.contains(generated.id))
-            #expect(account.profileAttempted)
-            #expect(account.recoverySaved)
-            #expect(account.streak == 3)
-        }
+        #expect(accountA.attempts.count == 3)
+        #expect(accountA.attempts.contains(other.id))
+        #expect(!accountA.attempts.contains(generated.id))
+        #expect(accountA.profileAttempted)
+        #expect(accountA.recoverySaved)
+        #expect(accountA.streak == 3)
+        #expect(accountB.attempts.count == 1)
+        #expect(!accountB.attempts.contains(generated.id))
+        #expect(!accountB.profileAttempted)
+        #expect(!accountB.recoverySaved)
+        #expect(accountB.streak == 19)
         #expect(try await guest.getPlans().contains { $0.id == generated.id })
 
         let switched = MigrationRecorder()
@@ -45,6 +49,29 @@ struct GuestDataMigrationTests {
         }
         #expect(switched.attempts.count == 1)
         #expect(!switched.profileAttempted)
+    }
+
+    @Test("A partial workout import leaves account recovery and streak untouched")
+    func partialImport() async throws {
+        let suite = "Migration.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guest = LocalPersistenceService(userDefaults: defaults)
+        try await guest.saveWorkout(Workout(name: "First", isCompleted: true))
+        try await guest.saveWorkout(Workout(name: "Second", isCompleted: true))
+        try await guest.saveBodyMapRecovery(BodyMapRecovery())
+        try await guest.saveStreakData(currentStreak: 3, longestStreak: 4, lastWorkoutDate: nil)
+        let workouts = try await guest.getWorkouts()
+        let account = MigrationRecorder()
+        account.ownedElsewhere = [try #require(workouts.last?.id)]
+        account.streak = 19
+
+        await #expect(throws: MigrationRecorder.Conflict.self) {
+            try await GuestDataMigration.copy(from: defaults, to: account) { true }
+        }
+        #expect(account.attempts.count == 2)
+        #expect(!account.recoverySaved)
+        #expect(account.streak == 19)
     }
 }
 
