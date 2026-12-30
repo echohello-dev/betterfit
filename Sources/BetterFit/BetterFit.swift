@@ -74,12 +74,24 @@ public class BetterFit {
             let cloud = self.persistenceService as? SupabasePersistenceService
             let pending = cloud?.pendingWorkouts() ?? []
             mergePersistedWorkouts(pending)
-            let progress = Task { await loadPersistedData() }
+            let progress = Task {
+                await loadPersistedData()
+                guard let cloud, !pending.isEmpty else { return }
+                for workout in pending {
+                    do {
+                        try await cloud.upload(workout)
+                        confirmUploadedWorkout(workout)
+                    } catch {
+                        // Leave the staged workout for the next authenticated launch.
+                        continue
+                    }
+                }
+                await flushPendingProgress()
+            }
             remoteProgressTask = progress
             initialLoad = Task {
                 await progress.value
                 await loadPlanAndTemplates()
-                for workout in pending { try? await cloud?.upload(workout) }
             }
         }
     }
@@ -120,6 +132,9 @@ public class BetterFit {
     private func loadPersistedData() async {
         if let workouts = try? await persistenceService.getWorkouts() {
             mergePersistedWorkouts(workouts)
+            remoteReadLock.withLock {
+                for workout in workouts where workout.earnsTrainingCredit { progress.confirmUpload(workout.id) }
+            }
         }
         await readMissingProgress()
         await flushPendingProgress()
@@ -228,20 +243,22 @@ public class BetterFit {
         autoTrackingService.stopTracking()
 
         // Record in history (replace if same ID already exists so retries don't duplicate)
-        let (history, isNew) = withWorkoutHistory { currentWorkouts in
-            let count = currentWorkouts.count
+        let (history, alreadyCredited) = withWorkoutHistory { currentWorkouts in
+            let credited = currentWorkouts.contains { $0.id == workout.id && $0.earnsTrainingCredit }
             currentWorkouts.removeAll { $0.id == workout.id }
             currentWorkouts.append(workout)
-            return (currentWorkouts, currentWorkouts.count > count)
+            return (currentWorkouts, credited)
         }
 
-        // Save every finish, but only record progress for a distinct credited workout.
-        let earnsCredit = isNew && workout.earnsTrainingCredit
+        // A replacement may contain the first logged set for this ID.
+        let earnsCredit = !alreadyCredited && workout.earnsTrainingCredit
         if earnsCredit {
             bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
-                if persistenceService is LocalPersistenceService || progress.record(workout) {
+                if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
+                } else {
+                    progress.record(workout)
                 }
             }
         }
@@ -249,6 +266,7 @@ public class BetterFit {
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
+            try? localPersistence.saveWorkoutSynchronously(workout)
             try? localPersistence.saveUserProfileSynchronously(socialManager.getUserProfile())
             localPersistence.saveStreakDataSynchronously(
                 currentStreak: socialManager.getCurrentStreak(),
@@ -262,21 +280,24 @@ public class BetterFit {
                 }
             }
         } else {
-            Task {
-                if let cloud {
-                    // A failed upload stays staged for the next authenticated launch.
-                    try? await cloud.upload(workout)
-                } else {
-                    try? await persistenceService.saveWorkout(workout)
-                }
-                if writesHealthKit {
-                    _ = await healthKitService.saveWorkout(workout)
-                }
+            if writesHealthKit {
+                Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
+                    // Preserve replacement order, including unlogged and logged versions of one ID.
+                    do {
+                        if let cloud {
+                            try await cloud.upload(workout)
+                        } else {
+                            try await persistenceService.saveWorkout(workout)
+                        }
+                        confirmUploadedWorkout(workout)
+                    } catch {
+                        // The scoped pending workout remains available for the next launch.
+                    }
                     await saveRemoteProgress()
                 }
             }
@@ -494,7 +515,8 @@ private extension BetterFit {
                     restoreStreak((streak.currentStreak, streak.longestStreak, streak.lastWorkoutDate),
                                   fallbackWorkouts: [])
                 } else {
-                    restoreStreak((0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+                    let confirmed = getWorkoutHistory().filter { !progress.awaitsUpload($0.id) }
+                    restoreStreak((0, 0, nil), fallbackWorkouts: confirmed)
                 }
                 if saved != nil {
                     remoteReads.streak = true
@@ -502,6 +524,15 @@ private extension BetterFit {
                         progress.refreshProfileCounters(total: previous.totalWorkouts)
                     }
                 }
+            }
+        }
+    }
+
+    func confirmUploadedWorkout(_ workout: Workout) {
+        guard workout.earnsTrainingCredit else { return }
+        remoteReadLock.withLock {
+            if progress.confirmUpload(workout.id) {
+                socialManager.recordWorkout(date: workout.date)
             }
         }
     }
