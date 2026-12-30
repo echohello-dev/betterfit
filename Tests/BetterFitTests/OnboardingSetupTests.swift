@@ -126,18 +126,17 @@ struct OnboardingSetupTests {
         #expect(counts == [.legs: 2, .push: 2, .pull: 1])
     }
 
-    @Test("Bodyweight only never needs a bar", arguments: PlannedSessionKind.allCases)
-    func bodyweightNeedsNoBar(kind: PlannedSessionKind) {
+    @Test("Bodyweight only never needs a bar", arguments: PlannedSessionKind.allCases, [TrainingExperience.beginner, .advanced])
+    func bodyweightNeedsNoBar(kind: PlannedSessionKind, experience: TrainingExperience) {
         let barDependent: Set<String> = ["Pull-up", "Chin-up", "Hanging leg raise", "Tricep dips"]
 
         for minutes in WorkoutDurationOption.allCases.map(\.minutes) {
-            let exercises = TrainingSetupPreferences(
-                experience: .advanced,
-                workoutDurationMinutes: minutes
-            ).prescribeExercises(for: kind, equipment: [.bodyweight])
-
-            #expect(barDependent.isDisjoint(with: exercises.map(\.name)))
-            #expect(exercises.count >= 3)
+            let setup = TrainingSetupPreferences(experience: experience, workoutDurationMinutes: minutes)
+            for equipment: Set<Equipment> in [[], [.bodyweight]] {
+                let exercises = setup.prescribeExercises(for: kind, equipment: equipment)
+                #expect(barDependent.isDisjoint(with: exercises.map(\.name)))
+                #expect(exercises.count >= 3)
+            }
         }
     }
 
