@@ -112,6 +112,9 @@ public class BetterFit {
             // Load workout history
             let persistedWorkouts = try await persistenceService.getWorkouts()
             mergePersistedWorkouts(persistedWorkouts)
+            remoteReadLock.withLock {
+                for workout in persistedWorkouts { progress.confirmUpload(workout.id) }
+            }
             didLoadWorkouts = true
         } catch {
             print("Failed to load persisted workouts: \(error)")
@@ -235,8 +238,10 @@ public class BetterFit {
         // Update streak
         if isNew {
             remoteReadLock.withLock {
-                if persistenceService is LocalPersistenceService || progress.record(workout) {
+                if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
+                } else {
+                    progress.record(workout)
                 }
             }
         }
@@ -257,16 +262,21 @@ public class BetterFit {
                 }
             }
         } else {
-            Task {
-                try? await persistenceService.saveWorkout(workout)
-                if saveToHealthKit {
-                    _ = await healthKitService.saveWorkout(workout)
-                }
+            let upload = Task { try await persistenceService.saveWorkout(workout) }
+            if saveToHealthKit {
+                Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
+                    if case .success = await upload.result {
+                        remoteReadLock.withLock {
+                            if progress.confirmUpload(workout.id) {
+                                socialManager.recordWorkout(date: workout.date)
+                            }
+                        }
+                    }
                     await saveRemoteProgress()
                 }
             }
@@ -482,7 +492,8 @@ private extension BetterFit {
                     restoreStreak((streak.currentStreak, streak.longestStreak, streak.lastWorkoutDate),
                                   fallbackWorkouts: [])
                 } else {
-                    restoreStreak((0, 0, nil), fallbackWorkouts: getWorkoutHistory())
+                    let confirmed = getWorkoutHistory().filter { !progress.awaitsUpload($0.id) }
+                    restoreStreak((0, 0, nil), fallbackWorkouts: confirmed)
                 }
                 if saved != nil {
                     remoteReads.streak = true

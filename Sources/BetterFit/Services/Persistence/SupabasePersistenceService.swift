@@ -28,6 +28,7 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
         self.client = supabaseClient
         progressAccountID = supabaseClient.auth.currentUser?.id
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
     }
 
     // MARK: - Helpers
@@ -96,15 +97,14 @@ public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgr
     }
 
     public func getWorkouts() async throws -> [Workout] {
-        let response: [Workout] =
-            try await client
+        let data = try await client
             .from(Tables.workouts)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .order("date", ascending: false)
             .execute()
-            .value
-
-        return response
+            .data
+        return try decoder.decode([Workout].self, from: data)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {

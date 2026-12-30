@@ -172,6 +172,65 @@ struct AsyncPersistenceLoadTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test(arguments: ["rejected", "uploadReplyLost"])
+    func waitsForConfirmedUploadBeforeCrediting(failure: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        store.failure = failure
+        let file = try #require(store.progressFile)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        let workout = remoteWorkout()
+        var app = try await launch(store)
+        let writes = try await finish(workout, app: app, store: store)
+        #expect(writes.isEmpty)
+        #expect(store.profile.totalWorkouts == 40)
+        #expect(store.streak.currentStreak == 2)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+
+        store.failure = nil
+        app = try await launch(store)
+        if failure == "rejected" {
+            #expect(app.getWorkoutHistory().isEmpty)
+            #expect(store.profile.totalWorkouts == 40)
+            #expect(store.streak.currentStreak == 2)
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            let other = remoteWorkout()
+            _ = try await finish(other, app: app, store: store)
+            #expect(store.profile.totalWorkouts == 41)
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            _ = try await finish(workout, app: app, store: store)
+        }
+        let expected = failure == "rejected" ? 42 : 41
+        #expect(store.profile.totalWorkouts == expected)
+        #expect(store.streak.currentStreak == 3)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        let beforeRetry = store.progressWrites
+        #expect(beforeRetry == (failure == "rejected" ? 4 : 2))
+        _ = try await finish(workout, app: app, store: store)
+        #expect(store.progressWrites == beforeRetry)
+        let final = try await launch(store)
+        #expect(final.socialManager.getUserProfile().totalWorkouts == expected)
+        #expect(final.socialManager.getCurrentStreak() == 3)
+        #expect(final.socialManager.getLongestStreak() == 20)
+    }
+
+    private func finish(_ workout: Workout, app: BetterFit, store: PartialPersistenceService) async throws -> [String] {
+        app.completeWorkout(workout, saveToHealthKit: false)
+        var rows: [String] = []
+        for await (row, _) in store.writes.stream {
+            if row == "recovery" { return rows }
+            rows.append(row)
+        }
+        throw StubError.streakReadFailed
+    }
+
     private func launch(_ store: PartialPersistenceService) async throws -> BetterFit {
         let (events, continuation) = AsyncStream<BetterFit>.makeStream()
         let token = NotificationCenter.default.addObserver(
@@ -203,6 +262,7 @@ struct AsyncPersistenceLoadTests {
 
         private var hasSavedStreak: Bool
         private var hasProfile: Bool
+        var progressWrites = 0
         var profileReads = 0
         var streakReads = 0
         let profileID = UUID()
@@ -227,11 +287,13 @@ struct AsyncPersistenceLoadTests {
         }
 
         func saveWorkout(_ workout: Workout) async throws {
+            if failure == "rejected" { throw URLError(.notConnectedToInternet) }
             lock.withLock {
                 workouts.removeAll { $0.id == workout.id }
                 workouts.append(workout)
             }
             saved.continuation.yield(workout.id)
+            if failure == "uploadReplyLost" { throw URLError(.timedOut) }
         }
         func getWorkouts() async throws -> [Workout] {
             lock.withLock { workouts }
@@ -249,6 +311,7 @@ struct AsyncPersistenceLoadTests {
         func deletePlan(_ planId: UUID) async throws {}
         func saveUserProfile(_ profile: UserProfile) async throws {
             if failure == "profileWrite" { throw StubError.profileReadFailed }
+            progressWrites += 1
             self.profile = profile
             if failure == "lostReply" { throw StubError.profileReadFailed }
             writes.continuation.yield(("profile", profile.longestStreak))
@@ -264,6 +327,7 @@ struct AsyncPersistenceLoadTests {
         func getBodyMapRecovery() async throws -> BodyMapRecovery? { nil }
         func saveStreakData(currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?) async throws {
             if failure == "streakWrite" { throw StubError.streakReadFailed }
+            progressWrites += 1
             streak = Streak(
                 currentStreak: currentStreak, longestStreak: longestStreak, lastWorkoutDate: lastWorkoutDate
             )

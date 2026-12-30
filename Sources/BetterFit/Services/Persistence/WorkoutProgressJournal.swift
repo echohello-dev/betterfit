@@ -20,6 +20,8 @@ struct WorkoutProgressJournal {
         var needsProfile = true
         var needsStreak = true
         var targetTotal: Int?
+        // Older journals have no confirmation. Require a history match before replay.
+        var uploaded: Bool?
     }
 
     private let file: URL?
@@ -36,21 +38,34 @@ struct WorkoutProgressJournal {
         }
     }
 
-    var profileIDs: Set<UUID> { Set(entries.filter { $0.value.needsProfile }.keys) }
-    var streakIDs: Set<UUID> { Set(entries.filter { $0.value.needsStreak }.keys) }
-    var streakDates: [Date] { entries.values.filter(\.needsStreak).map(\.date).sorted() }
+    private var confirmed: [UUID: Entry] { entries.filter { $0.value.uploaded == true } }
 
-    mutating func record(_ workout: Workout) -> Bool {
-        guard entries[workout.id] == nil else { return false }
-        entries[workout.id] = Entry(date: workout.date)
+    func awaitsUpload(_ id: UUID) -> Bool {
+        entries[id].map { $0.uploaded != true } ?? false
+    }
+
+    @discardableResult
+    mutating func confirmUpload(_ id: UUID) -> Bool {
+        guard awaitsUpload(id) else { return false }
+        entries[id]?.uploaded = true
         persist()
         return true
+    }
+
+    var profileIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsProfile }.keys) }
+    var streakIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsStreak }.keys) }
+    var streakDates: [Date] { confirmed.values.filter(\.needsStreak).map(\.date).sorted() }
+
+    mutating func record(_ workout: Workout) {
+        guard entries[workout.id] == nil else { return }
+        entries[workout.id] = Entry(date: workout.date)
+        persist()
     }
 
     // A successful upsert can lose its reply. Reapply the absolute target in that
     // case, adding only finishes that have never been included in a write.
     func reconciledTotal(saved: Int) -> Int {
-        let pending = entries.values.filter(\.needsProfile)
+        let pending = confirmed.values.filter(\.needsProfile)
         let target = pending.compactMap(\.targetTotal).max() ?? 0
         return max(saved, target) + pending.filter { $0.targetTotal == nil }.count
     }
