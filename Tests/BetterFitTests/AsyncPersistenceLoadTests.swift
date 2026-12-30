@@ -6,6 +6,83 @@ import Testing
 // MARK: - Cross-device profile credit
 
 extension AsyncPersistenceLoadTests {
+    @Test func onlyUnattemptedLegacyCreditCanClaimUnknownHistory() async throws {
+        struct LegacyEntry: Codable {
+            var date = Date()
+            var needsProfile = true
+            var needsStreak = false
+            var uploaded = true
+            var targetTotal: Int?
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let file = try #require(store.progressFile)
+        let counted = remoteWorkout()
+        let pending = remoteWorkout()
+        let ambiguous = remoteWorkout()
+        store.historicalIDs = [counted.id, pending.id, ambiguous.id]
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        store.failure = "profileWrite"
+        let app = try await launch(store)
+        _ = try await finish(counted, app: app, store: store)
+        store.failure = nil
+        let retry = try await launch(store)
+        #expect(retry.socialManager.getUserProfile().totalWorkouts == 40)
+
+        try await store.saveWorkout(pending)
+        try await store.saveWorkout(ambiguous)
+        let entries = [pending.id: LegacyEntry(), ambiguous.id: LegacyEntry(targetTotal: 41)]
+        try JSONEncoder().encode(entries).write(to: file)
+        for _ in 0..<2 {
+            let restored = try await launch(store)
+            #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+            let remaining = try JSONDecoder().decode([UUID: LegacyEntry].self, from: Data(contentsOf: file))
+            #expect(remaining.count == 1)
+            #expect(remaining[ambiguous.id]?.targetTotal == 41)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func deletedUploadCannotBlockLaterCredit(reconnectBeforeFinish: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let file = try #require(store.progressFile)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+
+        let app = try await launch(store)
+        let deleted = remoteWorkout()
+        let retained = remoteWorkout()
+        store.failure = "profileWrite"
+        _ = try await finish(deleted, app: app, store: store)
+        try await store.deleteWorkout(deleted.id)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        if reconnectBeforeFinish { store.failure = nil }
+        _ = try await finish(retained, app: app, store: store)
+        #expect(store.profile.totalWorkouts == (reconnectBeforeFinish ? 41 : 40))
+        #expect(FileManager.default.fileExists(atPath: file.path) == !reconnectBeforeFinish)
+
+        store.failure = nil
+        for _ in 0..<2 {
+            let restored = try await launch(store)
+            #expect(restored.getWorkoutHistory().map(\.id) == [retained.id])
+            #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
     @Test(arguments: [true, false])
     func equalCloudTotalsRequireDistinctWorkoutAcknowledgements(lostReply: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -305,6 +382,7 @@ struct AsyncPersistenceLoadTests {
 
         private var hasSavedStreak: Bool
         private var hasProfile: Bool
+        var historicalIDs = Set<UUID>()
         private var creditedIDs = Set<UUID>()
         var progressWrites = 0
         var profileReads = 0
@@ -345,7 +423,9 @@ struct AsyncPersistenceLoadTests {
         func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
             lock.withLock { workouts }
         }
-        func deleteWorkout(_ workoutId: UUID) async throws {}
+        func deleteWorkout(_ workoutId: UUID) async throws {
+            lock.withLock { workouts.removeAll { $0.id == workoutId } }
+        }
         func saveTemplate(_ template: WorkoutTemplate) async throws {}
         func getTemplates() async throws -> [WorkoutTemplate] { [] }
         func deleteTemplate(_ templateId: UUID) async throws {}
@@ -353,11 +433,14 @@ struct AsyncPersistenceLoadTests {
         func getActivePlan() async throws -> TrainingPlan? { nil }
         func getPlans() async throws -> [TrainingPlan] { [] }
         func deletePlan(_ planId: UUID) async throws {}
-        func creditWorkouts(_ ids: Set<UUID>, profile: UserProfile) async throws -> Int {
+        func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int {
             if failure == "profileWrite" { throw StubError.profileReadFailed }
+            let owned = lock.withLock { ids.intersection(workouts.map(\.id)) }
+            guard !owned.isEmpty else { return self.profile.totalWorkouts }
             var updated = profile
-            updated.totalWorkouts = self.profile.totalWorkouts + ids.subtracting(creditedIDs).count
-            creditedIDs.formUnion(ids)
+            let eligible = owned.subtracting(historicalIDs.subtracting(pending))
+            updated.totalWorkouts = self.profile.totalWorkouts + eligible.subtracting(creditedIDs).count
+            creditedIDs.formUnion(eligible)
             try await saveUserProfile(updated)
             return updated.totalWorkouts
         }
@@ -445,6 +528,7 @@ extension AsyncPersistenceLoadTests {
         defer { timeout.cancel() }
         var workout = remoteWorkout()
         workout.exercises[0].sets[0].isCompleted = false
+        let stale = workout
         let unlogged = try await finish(workout, app: app, store: store)
         #expect(unlogged.isEmpty)
         #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .recovered)
@@ -460,6 +544,11 @@ extension AsyncPersistenceLoadTests {
             #expect(store.profile.totalWorkouts == 40)
         }
         for attempt in 1...2 {
+            if attempt == 2 {
+                app.completeWorkout(stale, saveToHealthKit: false)
+                #expect(app.getWorkoutHistory().first?.completedSetCount == 1)
+                #expect(!workout.completionAction(in: app.getWorkoutHistory()).writesHealthKit)
+            }
             let rows = try await finish(workout, app: app, store: store)
             #expect(rows == (attempt == 1 ? ["profile", "streak"] : []))
             #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)

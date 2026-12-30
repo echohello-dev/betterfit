@@ -4,7 +4,7 @@ import Foundation
 protocol WorkoutProgressOwner {
     var progressAccountID: UUID? { get }
     var progressRoot: URL? { get }
-    func creditWorkouts(_ ids: Set<UUID>, profile: UserProfile) async throws -> Int
+    func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int
 }
 
 extension WorkoutProgressOwner {
@@ -22,6 +22,10 @@ struct WorkoutProgressJournal {
         var needsStreak = true
         // Older journals have no confirmation. Require a history match before replay.
         var uploaded: Bool?
+        // Missing on legacy entries only. A prior absolute write may have
+        // committed despite a lost reply. Retain that evidence for reconciliation.
+        var targetTotal: Int?
+        var usesIDCredit: Bool? = true
     }
 
     private let file: URL?
@@ -52,7 +56,14 @@ struct WorkoutProgressJournal {
         return true
     }
 
-    var profileIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsProfile }.keys) }
+    var profileIDs: Set<UUID> {
+        Set(confirmed.filter { $0.value.needsProfile && $0.value.targetTotal == nil }.keys)
+    }
+
+    var legacyPendingIDs: Set<UUID> {
+        profileIDs.filter { entries[$0]?.usesIDCredit == nil }
+    }
+
     var streakIDs: Set<UUID> { Set(confirmed.filter { $0.value.needsStreak }.keys) }
     var streakDates: [Date] { confirmed.values.filter(\.needsStreak).map(\.date).sorted() }
 
@@ -64,7 +75,10 @@ struct WorkoutProgressJournal {
 
     // Replaying an acknowledged ID refreshes mirrored streaks without incrementing the total.
     mutating func refreshProfileCounters() {
-        for id in streakIDs { entries[id]?.needsProfile = true }
+        for id in streakIDs where entries[id]?.needsProfile == false {
+            entries[id]?.usesIDCredit = true
+            entries[id]?.needsProfile = true
+        }
     }
 
     enum Row { case profile, streak }

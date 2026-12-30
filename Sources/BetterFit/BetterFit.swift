@@ -554,6 +554,7 @@ private extension BetterFit {
         let profile: UserProfile
         let lastDate: Date?
         let profileIDs: Set<UUID>
+        let legacyPendingIDs: Set<UUID>
         let streakIDs: Set<UUID>
     }
 
@@ -564,13 +565,16 @@ private extension BetterFit {
             let ids = remoteReads.profile ? progress.profileIDs : []
             return ProgressSnapshot(
                 profile: profile, lastDate: socialManager.getLastWorkoutDate(),
-                profileIDs: ids, streakIDs: remoteReads.streak ? progress.streakIDs : []
+                profileIDs: ids, legacyPendingIDs: progress.legacyPendingIDs,
+                streakIDs: remoteReads.streak ? progress.streakIDs : []
             )
         }
         if !snapshot.profileIDs.isEmpty {
             do {
                 if let owner = persistenceService as? WorkoutProgressOwner {
-                    let total = try await owner.creditWorkouts(snapshot.profileIDs, profile: snapshot.profile)
+                    let total = try await owner.creditWorkouts(
+                        snapshot.profileIDs, pending: snapshot.legacyPendingIDs, profile: snapshot.profile
+                    )
                     remoteReadLock.withLock {
                         var profile = socialManager.getUserProfile()
                         profile.totalWorkouts = total

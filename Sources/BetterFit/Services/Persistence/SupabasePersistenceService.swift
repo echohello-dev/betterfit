@@ -596,10 +596,11 @@ extension SupabasePersistenceService {
 // MARK: - Workout credit
 
 extension SupabasePersistenceService {
-    func creditWorkouts(_ ids: Set<UUID>, profile: UserProfile) async throws -> Int {
+    func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int {
         struct Credit: Encodable, Sendable {
             let user: UUID
             let workouts: [UUID]
+            let pending: [UUID]
             let profileID: UUID
             let username: String
             let current: Int
@@ -608,6 +609,7 @@ extension SupabasePersistenceService {
             enum CodingKeys: String, CodingKey {
                 case user = "p_user_id"
                 case workouts = "p_workout_ids"
+                case pending = "p_pending_ids"
                 case profileID = "p_profile_id"
                 case username = "p_username"
                 case current = "p_current_streak"
@@ -616,7 +618,8 @@ extension SupabasePersistenceService {
         }
 
         let credit = Credit(
-            user: try getCurrentUserId(), workouts: Array(ids), profileID: profile.id,
+            user: try getCurrentUserId(), workouts: Array(ids), pending: Array(pending),
+            profileID: profile.id,
             username: profile.username == "User" ? "User-\(profile.id)" : profile.username,
             current: profile.currentStreak, longest: profile.longestStreak
         )
