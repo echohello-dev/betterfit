@@ -69,7 +69,7 @@ final class SupabaseStub: @unchecked Sendable {
                     var stored = tables[table] ?? []
                     if table == "workouts" {
                         let existing = stored.first { $0["id"] as? String == row["id"] as? String }
-                        row["profile_credited"] = existing?["profile_credited"] as? Bool ?? false
+                        row["profile_credited"] = existing?["profile_credited"] ?? false
                     }
                     stored.removeAll { "\($0[key] ?? "")" == "\(row[key] ?? "")" }
                     stored.append(row)
@@ -101,8 +101,11 @@ final class SupabaseStub: @unchecked Sendable {
         let owned = workouts.indices.filter {
             workouts[$0]["user_id"] as? String == user && ids.contains(workouts[$0]["id"] as? String ?? "")
         }
-        guard owned.count == ids.count else { return (400, Data()) }
         var profiles = tables["user_profiles"] ?? []
+        if owned.isEmpty {
+            let existing = profiles.first { $0["user_id"] as? String == user }
+            return (200, Data(String(existing?["total_workouts"] as? Int ?? 0).utf8))
+        }
         if !profiles.contains(where: { $0["user_id"] as? String == user }) {
             profiles.append(["id": profileID, "user_id": user, "username": username, "active_challenges": []])
         }
@@ -110,7 +113,11 @@ final class SupabaseStub: @unchecked Sendable {
             return (500, Data())
         }
         var total = profiles[index]["total_workouts"] as? Int ?? 0
-        for workoutIndex in owned where workouts[workoutIndex]["profile_credited"] as? Bool != true {
+        let pending = Set(params["p_pending_ids"] as? [String] ?? [])
+        for workoutIndex in owned {
+            let marker = workouts[workoutIndex]["profile_credited"]
+            let id = workouts[workoutIndex]["id"] as? String ?? ""
+            guard marker as? Bool == false || (marker is NSNull && pending.contains(id)) else { continue }
             workouts[workoutIndex]["profile_credited"] = true
             total += 1
         }
