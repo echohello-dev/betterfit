@@ -28,9 +28,10 @@ final class ReleaseJourneyUITests: XCTestCase {
         app.launch()
         completeOnboarding()
 
-        // Workout history is shared by every test on the simulator, so compare row ids.
+        // A fresh guest must not inherit history from a previous demo launch.
         openTab("Log")
         let earlierRows = workoutRowIDs()
+        XCTAssertTrue(earlierRows.isEmpty)
 
         openTab("Workout")
         startFromPreview()
@@ -59,13 +60,21 @@ final class ReleaseJourneyUITests: XCTestCase {
         tap(app.buttons["onboarding-next-button"])
 
         tap(app.buttons["onboarding-experience-intermediate"])
-        tap(app.buttons["onboarding-unit-kg"])
+        let duration = app.buttons["onboarding-duration-60"]
+        scrollClearOfFooter(duration, in: app)
+        duration.tap()
+        XCTAssertTrue((duration.value as? String)?.hasPrefix("Selected") == true)
+        let kilograms = app.buttons["onboarding-unit-kg"]
+        scrollClearOfFooter(kilograms, in: app)
+        kilograms.tap()
+        XCTAssertEqual(kilograms.value as? String, "Selected")
         tap(app.buttons["onboarding-next-button"])
 
         tap(app.buttons["onboarding-preset-homeDumbbells"])
         tap(app.buttons["onboarding-next-button"])
 
         XCTAssertTrue(app.staticTexts["Your plan is ready"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["60 min · kg"].exists)
         attach("01-plan-review")
         tap(app.buttons["onboarding-finish-button"])
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
@@ -75,6 +84,7 @@ final class ReleaseJourneyUITests: XCTestCase {
         tap(app.descendants(matching: .any)["home-suggested-row-0"].firstMatch)
         let start = app.buttons["preview-start-workout"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
         attach("02-workout-preview")
         start.tap()
     }

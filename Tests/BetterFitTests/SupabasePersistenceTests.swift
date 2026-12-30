@@ -556,3 +556,83 @@ extension SupabasePersistenceTests {
         }
     }
 }
+
+// MARK: - Historical and deleted workouts
+
+extension SupabasePersistenceTests {
+    func testLoadedLegacyWorkoutKeepsAbsoluteTotal() async throws { try await upgradeProbe(outage: false) }
+    func testLegacyRetryAfterFailedHistoryReadKeepsAbsoluteTotal() async throws { try await upgradeProbe(outage: true) }
+
+    private func upgradeProbe(outage: Bool) async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        let workout = Workout(name: "Legacy", duration: 90, isCompleted: true)
+        stub.insert(["id": workout.id.uuidString, "user_id": alice.uuidString, "name": workout.name,
+                     "date": ISO8601DateFormatter().string(from: workout.date), "duration": 90,
+                     "exercises": [], "is_completed": true, "profile_credited": NSNull()], into: "workouts")
+        stub.insert(["id": UUID().uuidString, "user_id": alice.uuidString, "username": "User",
+                     "total_workouts": 40, "active_challenges": [], "longest_streak": 8,
+                     "current_streak": 1], into: "user_profiles")
+        if outage { stub.fail("workouts") }
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        XCTAssertEqual(app.getWorkoutHistory().count, outage ? 0 : 1)
+        XCTAssertEqual(app.socialManager.getUserProfile().totalWorkouts, 40)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+        stub.recover()
+        if outage { stub.fail("credit_workouts") }
+        XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+        for _ in 0..<200 {
+            if stub.finishedWrites > 0 { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertGreaterThan(stub.finishedWrites, 0)
+        XCTAssertTrue(cloud.pendingWorkouts().isEmpty)
+        if outage {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+            stub.recover()
+        }
+        for _ in 0..<2 {
+            let relaunched = BetterFit(persistenceService: try await service(stub, alice))
+            await relaunched.initialLoad?.value
+            XCTAssertEqual(relaunched.getWorkoutHistory().map(\.id), [workout.id])
+            XCTAssertEqual(relaunched.socialManager.getUserProfile().totalWorkouts, 40)
+        }
+    }
+
+    func testDeletedPendingCreditDoesNotBlockNextWorkout() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub, alice)
+        try await cloud.saveUserProfile(UserProfile(username: "Synthetic", totalWorkouts: 40))
+        let app = BetterFit(persistenceService: cloud)
+        await app.initialLoad?.value
+        let old = Workout(name: "Deleted", isCompleted: true)
+        stub.fail("credit_workouts")
+        let valid = Workout(name: "Valid", isCompleted: true)
+        for workout in [old, valid, valid] {
+            let before = stub.finishedWrites
+            XCTAssertTrue(app.completeWorkout(workout, saveToHealthKit: false))
+            for _ in 0..<200 {
+                if stub.finishedWrites > before { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTAssertGreaterThan(stub.finishedWrites, before)
+            if workout.id == old.id {
+                XCTAssertEqual(stub.rows("workouts").count, 1)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+                try await cloud.deleteWorkout(old.id)
+                stub.recover()
+            }
+        }
+        XCTAssertEqual(stub.rows("workouts").count, 1)
+        for _ in 0..<2 {
+            let relaunched = BetterFit(persistenceService: try await service(stub, alice))
+            await relaunched.initialLoad?.value
+            let history = relaunched.getWorkoutHistory()
+            XCTAssertEqual(history.map(\.id), [valid.id])
+            XCTAssertEqual(WeeklyTargetsSummary(workouts: history, now: valid.date).workoutsDone, 1)
+            XCTAssertEqual(relaunched.socialManager.getUserProfile().totalWorkouts, 41)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(cloud.progressFile).path))
+        }
+    }
+}

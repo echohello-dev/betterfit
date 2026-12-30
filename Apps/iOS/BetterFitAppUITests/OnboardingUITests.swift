@@ -12,36 +12,6 @@ final class OnboardingUITests: XCTestCase {
         return app
     }
 
-    /// XCUITest reports a control behind a pinned footer or dock as hittable, but a tap there
-    /// lands on the dock, so scroll until the control sits cleanly above any bottom chrome.
-    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication, maxDrags: Int = 12) {
-        let bottomObstructions: [XCUIElement] = [
-            app.buttons["onboarding-next-button"],
-            app.buttons["onboarding-finish-button"],
-            app.buttons["Start workout"],
-            app.tabBars.firstMatch
-        ]
-        func bottomCutoffY() -> CGFloat? {
-            bottomObstructions
-                .filter { $0.exists && $0.frame.minY > 0 }
-                .map { $0.frame.minY }
-                .min()
-        }
-        func isClear() -> Bool {
-            guard element.exists && element.isHittable else { return false }
-            if let cutoff = bottomCutoffY() {
-                return element.frame.maxY < cutoff - 24
-            }
-            return true
-        }
-        let window = app.windows.firstMatch
-        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        for _ in 0..<maxDrags where !isClear() {
-            lower.press(forDuration: 0.05, thenDragTo: upper)
-        }
-    }
-
     private func completeStrengthRoutine(in app: XCUIApplication) {
         let getStarted = app.buttons["onboarding-get-started"]
         XCTAssertTrue(getStarted.waitForExistence(timeout: 10))
@@ -59,17 +29,17 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertEqual(intermediate.value as? String, "Selected")
 
         let sixtyMin = app.buttons["onboarding-duration-60"]
-        scrollToElement(sixtyMin, in: app)
+        scrollClearOfFooter(sixtyMin, in: app)
         sixtyMin.tap()
         XCTAssertTrue((sixtyMin.value as? String)?.hasPrefix("Selected") == true)
 
         let incrementDays = app.buttons["onboarding-days-increment"]
-        scrollToElement(incrementDays, in: app)
+        scrollClearOfFooter(incrementDays, in: app)
         incrementDays.tap()
         XCTAssertTrue(app.staticTexts["4 days per week"].waitForExistence(timeout: 3))
 
         let kgUnit = app.buttons["onboarding-unit-kg"]
-        scrollToElement(kgUnit, in: app)
+        scrollClearOfFooter(kgUnit, in: app)
         kgUnit.tap()
         XCTAssertEqual(kgUnit.value as? String, "Selected")
         app.buttons["onboarding-next-button"].tap()
@@ -115,7 +85,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
 
         let addExercise = app.buttons["Add exercise"]
-        scrollToElement(addExercise, in: app)
+        scrollClearOfFooter(addExercise, in: app)
         addExercise.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -195,7 +165,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(advanced.waitForExistence(timeout: 5))
         advanced.tap()
         let thirtyMin = app.buttons["onboarding-duration-30"]
-        scrollToElement(thirtyMin, in: app)
+        scrollClearOfFooter(thirtyMin, in: app)
         thirtyMin.tap()
         XCTAssertTrue((thirtyMin.value as? String)?.hasPrefix("Selected") == true)
         app.buttons["onboarding-next-button"].tap()
@@ -205,7 +175,7 @@ final class OnboardingUITests: XCTestCase {
         bodyweightPreset.tap()
 
         let bodyweightRow = app.buttons["gym-equipment-bodyweight"]
-        scrollToElement(bodyweightRow, in: app)
+        scrollClearOfFooter(bodyweightRow, in: app)
         XCTAssertEqual(bodyweightRow.value as? String, "Available")
         bodyweightRow.tap()
 
@@ -222,5 +192,37 @@ final class OnboardingUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["What are you training for?"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["onboarding-goal-hypertrophy"].value as? String, "Selected")
+    }
+}
+
+extension XCTestCase {
+    /// XCUITest reports a control behind a pinned footer or dock as hittable, but a tap there
+    /// lands on the dock, so scroll until the control sits cleanly above any bottom chrome.
+    func scrollClearOfFooter(_ element: XCUIElement, in app: XCUIApplication, maxDrags: Int = 12) {
+        let bottomObstructions: [XCUIElement] = [
+            app.buttons["onboarding-next-button"],
+            app.buttons["onboarding-finish-button"],
+            app.buttons["Start workout"],
+            app.tabBars.firstMatch
+        ]
+        func bottomCutoffY() -> CGFloat? {
+            bottomObstructions
+                .filter { $0.exists && $0.frame.minY > 0 }
+                .map { $0.frame.minY }
+                .min()
+        }
+        func isClear() -> Bool {
+            guard element.exists && element.isHittable else { return false }
+            if let cutoff = bottomCutoffY() {
+                return element.frame.maxY < cutoff - 24
+            }
+            return true
+        }
+        let window = app.windows.firstMatch
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        for _ in 0..<maxDrags where !isClear() {
+            lower.press(forDuration: 0.05, thenDragTo: upper)
+        }
     }
 }
