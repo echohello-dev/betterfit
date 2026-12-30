@@ -34,6 +34,15 @@ struct BFLedgerRow<Trailing: View>: View {
 
     @Environment(\.colorScheme) private var scheme
 
+    @ViewBuilder
+    private var titleText: some View {
+        if let titleIdentifier {
+            Text(title).accessibilityIdentifier(titleIdentifier)
+        } else {
+            Text(title)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             if let thumbnail {
@@ -63,8 +72,7 @@ struct BFLedgerRow<Trailing: View>: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .accessibilityIdentifier(titleIdentifier ?? "", isEnabled: titleIdentifier != nil)
+                titleText
                     .font(BFTypography.bodyEmphasis)
                     .foregroundStyle(BFColors.textPrimary(for: scheme))
                     .lineLimit(2)
