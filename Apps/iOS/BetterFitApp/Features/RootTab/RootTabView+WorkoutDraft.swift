@@ -149,6 +149,9 @@ extension RootTabView {
             sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
             return
         }
+        // Summary and Log describe the same successfully saved snapshot.
+        summaryData?.duration = workout.duration ?? 0
+        summaryData?.volume = workout.completedVolumeKilograms
         activeWorkoutId = nil
         sessionStorageError = nil
         showActiveSession = false
