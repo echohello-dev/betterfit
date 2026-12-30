@@ -132,7 +132,10 @@ struct WorkoutHomeView: View {
                 .bfLedgerListRow(inset: 0)
             workList
             if !hasActiveWorkout {
-                otherSessions.bfLedgerListRow()
+                // Keep the last session reachable above the floating Start button at rest.
+                otherSessions
+                    .padding(.bottom, BFControlSize.buttonLarge + BFSpacing.sm)
+                    .bfLedgerListRow()
             }
         }
         .bfLedgerList()
