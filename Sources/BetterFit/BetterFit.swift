@@ -72,7 +72,7 @@ public class BetterFit {
             hydrateFromLocalPersistence(localPersistence)
         } else {
             let cloud = self.persistenceService as? SupabasePersistenceService
-            let staged = cloud?.pendingCompletions() ?? []
+            let staged = Self.pendingInReplayOrder(cloud?.pendingCompletions() ?? [])
             // A process exit can interrupt completion between staging and journalling.
             for entry in staged where entry.firstCredit == true && entry.workout.earnsTrainingCredit {
                 if progress.record(entry.workout) {
@@ -479,6 +479,16 @@ public class BetterFit {
 }
 
 // MARK: - Remote workout progress
+
+extension BetterFit {
+    // Directory order is unspecified. Confirm consecutive days in order so a
+    // newer upload cannot break the streak before the intervening day arrives.
+    static func pendingInReplayOrder(
+        _ staged: [SupabasePersistenceService.PendingWorkout]
+    ) -> [SupabasePersistenceService.PendingWorkout] {
+        staged.sorted { $0.workout.date < $1.workout.date }
+    }
+}
 
 private extension BetterFit {
     // The initial load and subsequent saves run in order. A failed read leaves only
