@@ -107,19 +107,22 @@ enum OnboardingStarterCatalogue {
         currentCount: () -> Int,
         append: (OnboardingMovementGroup, Set<Equipment>, Int) -> Void
     ) {
-        if currentCount() < targetCount {
-            for group in groups where currentCount() < targetCount {
-                append(group, equipment, targetCount - currentCount())
+        // One movement per group per pass, so no group absorbs the whole remainder.
+        func roundRobin(_ groups: [OnboardingMovementGroup], _ allowed: Set<Equipment>) {
+            var previousCount = -1
+            while currentCount() < targetCount, currentCount() > previousCount {
+                previousCount = currentCount()
+                for group in groups where currentCount() < targetCount {
+                    append(group, allowed, 1)
+                }
             }
         }
+
+        roundRobin(groups, equipment)
         if currentCount() < targetCount {
             append(.core, equipment, 1)
         }
-        if currentCount() < targetCount {
-            for group in groups + [.core] where currentCount() < targetCount {
-                append(group, [.bodyweight], targetCount - currentCount())
-            }
-        }
+        roundRobin(groups + [.core], [.bodyweight])
     }
 
     /// Balanced exercise catalogue covering every `Equipment` type across legs, push, pull, and core,
@@ -168,7 +171,7 @@ enum OnboardingStarterCatalogue {
         .init("Band chest press", .push, .bands, muscles: ["Chest", "Triceps"]),
         .init("Band overhead press", .push, .bands, muscles: ["Shoulders", "Triceps"]),
         .init("Push-up", .push, .bodyweight, muscles: ["Chest", "Triceps"]),
-        .init("Tricep dips", .push, .bodyweight, muscles: ["Triceps", "Chest"]),
+        .init("Tricep dips", .push, .other, muscles: ["Triceps", "Chest"]),
         .init("Pike push-up", .push, .bodyweight, muscles: ["Shoulders", "Triceps"]),
         .init("Suspension chest press", .push, .other, muscles: ["Chest", "Triceps"]),
 
@@ -188,9 +191,12 @@ enum OnboardingStarterCatalogue {
         .init("Kettlebell high pull", .pull, .kettlebell, muscles: ["Back", "Shoulders"]),
         .init("Resistance band row", .pull, .bands, muscles: ["Back", "Biceps"]),
         .init("Band pull-apart", .pull, .bands, muscles: ["Shoulders", "Back"]),
-        .init("Pull-up", .pull, .bodyweight, muscles: ["Lats", "Biceps"]),
-        .init("Chin-up", .pull, .bodyweight, muscles: ["Lats", "Biceps"]),
+        .init("Pull-up", .pull, .other, muscles: ["Lats", "Biceps"]),
+        .init("Chin-up", .pull, .other, muscles: ["Lats", "Biceps"]),
         .init("Prone Y raise", .pull, .bodyweight, muscles: ["Back", "Shoulders"]),
+        .init("Reverse snow angel", .pull, .bodyweight, muscles: ["Back", "Shoulders"]),
+        .init("Prone T raise", .pull, .bodyweight, muscles: ["Back", "Shoulders"]),
+        .init("Superman pull", .pull, .bodyweight, muscles: ["Back", "Lats"]),
         .init("Suspension row", .pull, .other, muscles: ["Back", "Biceps"]),
 
         // Core
@@ -200,7 +206,7 @@ enum OnboardingStarterCatalogue {
         .init("Kettlebell suitcase carry", .core, .kettlebell, muscles: ["Obliques", "Abs"]),
         .init("Banded Pallof press", .core, .bands, muscles: ["Obliques", "Abs"]),
         .init("Plank", .core, .bodyweight, muscles: ["Abs"]),
-        .init("Hanging leg raise", .core, .bodyweight, muscles: ["Abs"]),
+        .init("Hanging leg raise", .core, .other, muscles: ["Abs"]),
         .init("Dead bug", .core, .bodyweight, muscles: ["Abs"])
     ]
 }

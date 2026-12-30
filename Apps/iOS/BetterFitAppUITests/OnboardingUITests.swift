@@ -12,11 +12,33 @@ final class OnboardingUITests: XCTestCase {
         return app
     }
 
-    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 6) {
-        var swipes = 0
-        while (!element.exists || !element.isHittable) && swipes < maxSwipes {
-            app.swipeUp()
-            swipes += 1
+    /// XCUITest reports a control behind a pinned footer or dock as hittable, but a tap there
+    /// lands on the dock, so scroll until the control sits cleanly above any bottom chrome.
+    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication, maxDrags: Int = 12) {
+        let bottomObstructions: [XCUIElement] = [
+            app.buttons["onboarding-next-button"],
+            app.buttons["onboarding-finish-button"],
+            app.buttons["Start workout"],
+            app.tabBars.firstMatch
+        ]
+        func bottomCutoffY() -> CGFloat? {
+            bottomObstructions
+                .filter { $0.exists && $0.frame.minY > 0 }
+                .map { $0.frame.minY }
+                .min()
+        }
+        func isClear() -> Bool {
+            guard element.exists && element.isHittable else { return false }
+            if let cutoff = bottomCutoffY() {
+                return element.frame.maxY < cutoff - 24
+            }
+            return true
+        }
+        let window = app.windows.firstMatch
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        for _ in 0..<maxDrags where !isClear() {
+            lower.press(forDuration: 0.05, thenDragTo: upper)
         }
     }
 
@@ -39,6 +61,7 @@ final class OnboardingUITests: XCTestCase {
         let sixtyMin = app.buttons["onboarding-duration-60"]
         scrollToElement(sixtyMin, in: app)
         sixtyMin.tap()
+        XCTAssertTrue((sixtyMin.value as? String)?.hasPrefix("Selected") == true)
 
         let incrementDays = app.buttons["onboarding-days-increment"]
         scrollToElement(incrementDays, in: app)
@@ -84,6 +107,36 @@ final class OnboardingUITests: XCTestCase {
         let firstValue = firstExercise.value as? String ?? ""
         XCTAssertTrue(firstValue.contains("4 sets × 3"), "Expected strength sets×reps, got: \(firstValue)")
 
+        // Removing and adding exercises keeps the chosen duration.
+        firstExercise.swipeLeft()
+        let remove = app.buttons["Remove exercise"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
+
+        let addExercise = app.buttons["Add exercise"]
+        scrollToElement(addExercise, in: app)
+        addExercise.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("cable row")
+        let match = app.buttons["exercise-picker-Seated Cable Row"]
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        let confirm = app.buttons["exercise-picker-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let sheetDismissed = expectation(
+            for: NSPredicate(format: "exists == false"),
+            evaluatedWith: confirm
+        )
+        wait(for: [sheetDismissed], timeout: 5)
+        for _ in 0..<6 where !app.staticTexts["60'"].firstMatch.exists {
+            app.swipeDown()
+        }
+        XCTAssertTrue(app.staticTexts["60'"].firstMatch.waitForExistence(timeout: 5))
+
         app.terminate()
         app.launch()
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
@@ -114,6 +167,7 @@ final class OnboardingUITests: XCTestCase {
         let thirtyMin = app.buttons["onboarding-duration-30"]
         scrollToElement(thirtyMin, in: app)
         thirtyMin.tap()
+        XCTAssertTrue((thirtyMin.value as? String)?.hasPrefix("Selected") == true)
         app.buttons["onboarding-next-button"].tap()
 
         let bodyweightPreset = app.buttons["onboarding-preset-bodyweightOnly"]

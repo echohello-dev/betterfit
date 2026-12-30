@@ -27,7 +27,7 @@ extension WorkoutHomeView {
         exercises = preview.exercises
         sessionName = preview.name
         workoutType = workoutTypeMatching(preview.name)
-        persistExercises()
+        persistExercises(targetDurationMinutes: planManager?.configuredDurationMinutes)
     }
 
     func workoutTypeMatching(_ name: String) -> WorkoutType? {
@@ -103,7 +103,7 @@ extension WorkoutHomeView {
         }
     }
 
-    func persistExercises() {
+    func persistExercises(targetDurationMinutes: Int? = nil) {
         guard let manager = planManager else { return }
         let date = Calendar.current.startOfDay(for: Date())
         let existing = manager.getPlanDay(for: date)
@@ -114,6 +114,7 @@ extension WorkoutHomeView {
                 workoutType: workoutType,
                 name: sessionName,
                 exercises: exercises,
+                targetDurationMinutes: targetDurationMinutes,
                 isRest: exercises.isEmpty,
                 isCompleted: existing?.isCompleted ?? false
             )
@@ -162,10 +163,9 @@ extension WorkoutHomeView {
 
     func trimToThirty() {
         // Keep focus lifts first, cap around 5 movements
-        if exercises.count > 5 {
-            exercises = Array(exercises.prefix(5))
-            persistExercises()
-        }
+        guard !exercises.isEmpty else { return }
+        exercises = Array(exercises.prefix(5))
+        persistExercises(targetDurationMinutes: 30)
     }
 
     func seedLightDemoIfNeeded() {
