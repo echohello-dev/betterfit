@@ -133,6 +133,7 @@ extension OnboardingView {
         let exercises = firstWorkoutExercises
         let trimmedGym = previewGym.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let gymLabel = trimmedGym.isEmpty ? GymProfileSet.defaultProfileName : trimmedGym
+        let equipmentLabel = TrainingSetupPreferences.equipmentSummary(previewEquipment)
         let sessionTitle = "\(setup.firstWorkoutType.rawValue) Day"
 
         return ScrollView {
@@ -161,7 +162,7 @@ extension OnboardingView {
                         BFDivider()
                         reviewSpecRow(
                             label: "Gym",
-                            value: "\(gymLabel) · \(previewEquipment.count) equipment"
+                            value: "\(gymLabel) · \(equipmentLabel)"
                         )
                     }
                 }

@@ -73,6 +73,8 @@ final class HonestHomeAndProfileUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts.matching(
                 NSPredicate(format: "label BEGINSWITH '60 min ·'")
             ).firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["My gym · Bodyweight only"].waitForExistence(timeout: 5))
+            attachScreenshot("fresh-bodyweight-review", of: app)
             tapRequired(app.buttons["onboarding-finish-button"])
         } else {
             tapRequired(app.buttons["View my plan"])
