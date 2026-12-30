@@ -290,10 +290,11 @@ struct TargetsView: View {
             if day.exercises.isEmpty { return "Rest" }
             return "Session"
         }()
-        let isRest = day.isRest || (day.exercises.isEmpty && day.workoutType == nil)
+        let isRest = day.isScheduledRest
         let isCompleted = summary.isPlanDayCompleted(
             date: day.date,
-            markedCompleted: day.isCompleted
+            markedCompleted: day.isCompleted,
+            isRest: isRest
         )
         let meta: String = {
             if day.isToday {

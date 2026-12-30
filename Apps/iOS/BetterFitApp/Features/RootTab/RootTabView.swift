@@ -302,7 +302,7 @@ struct RootTabView: View {
         } else if !planManager.usesTrainingSetup, let recommended = betterFit.getRecommendedWorkout() {
             workoutToStart = recommended
         } else {
-            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date())
+            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date(), tracksSets: true)
         }
 
         workoutToStart.date = .now

@@ -190,6 +190,65 @@ struct WeeklyTargetsSummaryTests {
         #expect(summary.trailingAverageDurationSeconds == 1800)
     }
 
+    @Test func emptyQuickWorkoutExcludedFromWeeklyTargetsAndDayCompletion() throws {
+        let now = try wednesdayNoon()
+        let emptyQuick = Workout(
+            name: "Quick workout",
+            exercises: [],
+            date: now,
+            duration: 120,
+            isCompleted: true,
+            tracksSets: true
+        )
+
+        let summary = WeeklyTargetsSummary(
+            workouts: [emptyQuick],
+            plannedWorkoutsThisWeek: 4,
+            now: now,
+            calendar: utcCalendar
+        )
+
+        #expect(summary.workoutsDone == 0)
+        #expect(summary.weekVolumeKilograms == 0)
+        #expect(summary.weekDurationSeconds == 0)
+        #expect(!summary.hasLoadData)
+        #expect(!summary.hasDurationData)
+        #expect(!summary.isDayCompleted(now))
+        #expect(!summary.isPlanDayCompleted(date: now, markedCompleted: false))
+    }
+
+    @Test func trainingOnScheduledRestDayCountsForWeekWithoutCompletingRestDay() throws {
+        let now = try wednesdayNoon()
+        let quickSession = Workout(
+            name: "Quick workout",
+            exercises: [
+                WorkoutExercise(
+                    exercise: bench,
+                    sets: [ExerciseSet(reps: 8, weight: 60, isCompleted: true)]
+                )
+            ],
+            date: now,
+            duration: 900,
+            isCompleted: true,
+            tracksSets: true
+        )
+
+        let summary = WeeklyTargetsSummary(
+            workouts: [quickSession],
+            plannedWorkoutsThisWeek: 4,
+            now: now,
+            calendar: utcCalendar
+        )
+
+        #expect(summary.workoutsDone == 1)
+        #expect(summary.weekVolumeKilograms == 480)
+        #expect(summary.weekDurationSeconds == 900)
+        #expect(summary.isDayCompleted(now))
+        #expect(!summary.isPlanDayCompleted(date: now, markedCompleted: false, isRest: true))
+        #expect(!summary.isPlanDayCompleted(date: now, markedCompleted: true, isRest: true))
+        #expect(summary.isPlanDayCompleted(date: now, markedCompleted: false, isRest: false))
+    }
+
     @Test func futureWorkoutsDoNotCountInCurrentWeekOrDayCompletion() throws {
         let now = try wednesdayNoon()
         let tomorrow = try #require(utcCalendar.date(byAdding: .day, value: 1, to: now))
