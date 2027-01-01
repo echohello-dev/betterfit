@@ -9,8 +9,7 @@ struct RecoveryView: View {
     let theme: AppTheme
 
     @State private var map: BodyMapRecovery = .init()
-    @State private var overrideRegion: BodyRegion?
-    @State private var showOverride = false
+    @State private var overrideTarget: RecoveryOverrideTarget?
 
     private var regions: [(region: BodyRegion, status: RecoveryStatus, percent: Int)] {
         BodyRegion.allCases
@@ -99,16 +98,14 @@ struct RecoveryView: View {
             }
         }
         .onAppear { refresh() }
-        .sheet(isPresented: $showOverride) {
-            if let overrideRegion {
-                MuscleRecoverySheet(
-                    region: overrideRegion,
-                    regionName: regionName(overrideRegion),
-                    initialPercentage: betterFit.bodyMapManager.readinessPercentage(for: overrideRegion)
-                ) { percentage in
-                    betterFit.bodyMapManager.setManualRecovery(for: overrideRegion, percentage: percentage)
-                    refresh()
-                }
+        .sheet(item: $overrideTarget) { target in
+            MuscleRecoverySheet(
+                region: target.region,
+                regionName: regionName(target.region),
+                initialPercentage: betterFit.bodyMapManager.readinessPercentage(for: target.region)
+            ) { percentage in
+                betterFit.bodyMapManager.setManualRecovery(for: target.region, percentage: percentage)
+                refresh()
             }
         }
     }
@@ -140,8 +137,7 @@ struct RecoveryView: View {
 
     private func recoveryRow(_ item: (region: BodyRegion, status: RecoveryStatus, percent: Int)) -> some View {
         Button {
-            overrideRegion = item.region
-            showOverride = true
+            overrideTarget = RecoveryOverrideTarget(region: item.region)
         } label: {
             recoveryRowContent(item)
                 .contentShape(Rectangle())
@@ -235,6 +231,11 @@ struct RecoveryView: View {
         case .other: return "circle"
         }
     }
+}
+
+private struct RecoveryOverrideTarget: Identifiable {
+    let region: BodyRegion
+    var id: String { region.rawValue }
 }
 
 #Preview {

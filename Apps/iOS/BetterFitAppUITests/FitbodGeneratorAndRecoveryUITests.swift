@@ -31,6 +31,8 @@ final class FitbodGeneratorAndRecoveryUITests: XCTestCase {
     func testManualMuscleOverrideSheetSavesNewReadiness() throws {
         navigateToBody()
 
+        // Bring the muscle list well above the floating Start dock before tapping.
+        app.swipeUp()
         let chestRow = app.buttons["recovery-row-chest"]
         XCTAssertTrue(chestRow.waitForExistence(timeout: 5))
         for _ in 0..<4 where !chestRow.isHittable {

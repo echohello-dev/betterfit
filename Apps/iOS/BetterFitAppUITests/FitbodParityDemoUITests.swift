@@ -58,6 +58,7 @@ final class FitbodParityDemoUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["recovery-body-map"].waitForExistence(timeout: 5))
         attachScreenshot("05-recovery-body-map")
 
+        app.swipeUp()
         let chestRow = app.buttons["recovery-row-chest"]
         for _ in 0..<4 where !chestRow.isHittable {
             app.swipeUp()
