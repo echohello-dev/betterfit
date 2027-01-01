@@ -73,7 +73,9 @@ enum WorkoutLogFormatting {
 
     /// Format an individual load value (stored in kg) into the user's display unit.
     static func loadValue(kilograms: Double, unit: WeightUnitSetting) -> String {
+        guard kilograms.isFinite else { return "—" }
         let converted = unit.convert(kilograms, from: .kg)
+        guard converted.isFinite else { return "—" }
         return BFFormat.trimmed(converted)
     }
 
