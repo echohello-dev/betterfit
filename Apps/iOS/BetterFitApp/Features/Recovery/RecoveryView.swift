@@ -9,13 +9,15 @@ struct RecoveryView: View {
     let theme: AppTheme
 
     @State private var map: BodyMapRecovery = .init()
+    @State private var overrideRegion: BodyRegion?
+    @State private var showOverride = false
 
     private var regions: [(region: BodyRegion, status: RecoveryStatus, percent: Int)] {
         BodyRegion.allCases
             .filter { $0 != .other }
             .map { region in
                 let status = map.regions[region] ?? betterFit.bodyMapManager.getRecoveryStatus(for: region)
-                let percent = Int((status.bfReadiness * 100).rounded())
+                let percent = Int(betterFit.bodyMapManager.readinessPercentage(for: region).rounded())
                 return (region, status, percent)
             }
             .sorted { $0.percent > $1.percent }
@@ -47,6 +49,12 @@ struct RecoveryView: View {
                     label: "Overall recovery",
                     note: recoveryNote
                 )
+
+                RecoveryBodyMap(regions: map.regions)
+                    .frame(height: 240)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, BFSpacing.xl)
+                    .accessibilityIdentifier("recovery-body-map")
 
                 spectrumStrip
                     .padding(.top, BFSpacing.xl)
@@ -91,6 +99,18 @@ struct RecoveryView: View {
             }
         }
         .onAppear { refresh() }
+        .sheet(isPresented: $showOverride) {
+            if let overrideRegion {
+                MuscleRecoverySheet(
+                    region: overrideRegion,
+                    regionName: regionName(overrideRegion),
+                    initialPercentage: betterFit.bodyMapManager.readinessPercentage(for: overrideRegion)
+                ) { percentage in
+                    betterFit.bodyMapManager.setManualRecovery(for: overrideRegion, percentage: percentage)
+                    refresh()
+                }
+            }
+        }
     }
 
     // MARK: - Spectrum
@@ -119,6 +139,17 @@ struct RecoveryView: View {
     // MARK: - Row
 
     private func recoveryRow(_ item: (region: BodyRegion, status: RecoveryStatus, percent: Int)) -> some View {
+        Button {
+            overrideRegion = item.region
+            showOverride = true
+        } label: {
+            recoveryRowContent(item)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("recovery-row-\(item.region.rawValue)")
+    }
+
+    private func recoveryRowContent(_ item: (region: BodyRegion, status: RecoveryStatus, percent: Int)) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: regionIcon(item.region))

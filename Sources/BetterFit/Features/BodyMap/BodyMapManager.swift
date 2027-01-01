@@ -3,6 +3,7 @@ import Foundation
 /// Manages body map recovery view
 public class BodyMapManager {
     private var recoveryMap: BodyMapRecovery
+    private var manualReadiness: [BodyRegion: Double] = [:]
     private let now: () -> Date
     private let recoveryLock = NSLock()
     private var restorationActivity: [(workout: Workout, date: Date)]?
@@ -20,11 +21,19 @@ public class BodyMapManager {
         recoveryLock.withLock {
             var updatedMap = recoveryMap
             updatedMap.updateRecovery(asOf: now())
+            for (region, percentage) in manualReadiness {
+                updatedMap.regions[region] = Self.status(forReadiness: percentage)
+            }
             return updatedMap
         }
     }
-    
-    func restore(_ recovery: BodyMapRecovery) { recoveryLock.withLock { recoveryMap = recovery } }
+
+    func restore(_ recovery: BodyMapRecovery) {
+        recoveryLock.withLock {
+            recoveryMap = recovery
+            manualReadiness.removeAll()
+        }
+    }
 
     func beginRestoration() {
         recoveryLock.withLock { restorationActivity = [] }
@@ -51,9 +60,50 @@ public class BodyMapManager {
             restorationActivity?.append((workout, date))
             recoveryMap.updateRecovery(asOf: date)
             recoveryMap.recordWorkout(workout, at: date)
+            for exercise in workout.creditedExercises {
+                for group in exercise.exercise.muscleGroups {
+                    if let region = BodyRegion(rawValue: group.bodyMapRegion) {
+                        manualReadiness.removeValue(forKey: region)
+                    }
+                }
+            }
         }
     }
     
+    // MARK: - Manual Override
+
+    /// Manually set a region's readiness (0...100). Stores the exact
+    /// percentage so the override does not snap to a coarse status, and maps
+    /// it to the nearest `RecoveryStatus` for colour/status consumers.
+    public func setManualRecovery(for region: BodyRegion, percentage: Double) {
+        recoveryLock.withLock {
+            let clamped = min(100, max(0, percentage))
+            manualReadiness[region] = clamped
+            recoveryMap.updateRecovery(asOf: now())
+            recoveryMap.regions[region] = Self.status(forReadiness: clamped)
+        }
+    }
+
+    /// Exact readiness for a region: the manual override when set, otherwise
+    /// the status-based percentage from the current recovery snapshot.
+    public func readinessPercentage(for region: BodyRegion) -> Double {
+        recoveryLock.withLock {
+            if let manual = manualReadiness[region] { return manual }
+            var updatedMap = recoveryMap
+            updatedMap.updateRecovery(asOf: now())
+            return updatedMap.readinessPercentage(for: region)
+        }
+    }
+
+    static func status(forReadiness percentage: Double) -> RecoveryStatus {
+        switch percentage {
+        case 75...: return .recovered
+        case 50...: return .slightlyFatigued
+        case 25...: return .fatigued
+        default: return .sore
+        }
+    }
+
     /// Get recovery status for a specific region
     public func getRecoveryStatus(for region: BodyRegion) -> RecoveryStatus {
         getRecoveryMap().regions[region] ?? .recovered
@@ -86,23 +136,22 @@ public class BodyMapManager {
         }
     }
     
-    /// Get overall recovery percentage
+    /// Get overall recovery percentage, using exact manual readiness where set.
     public func getOverallRecoveryPercentage() -> Double {
         let updatedMap = getRecoveryMap()
-        
         guard !updatedMap.regions.isEmpty else { return 100.0 }
-        
-        let totalScore = updatedMap.regions.values.reduce(0.0) { total, status in
-            total + status.recoveryScore
+        let manual = recoveryLock.withLock { manualReadiness }
+        let total = updatedMap.regions.reduce(0.0) { sum, pair in
+            sum + (manual[pair.key] ?? pair.value.recoveryScore * 100)
         }
-        
-        return (totalScore / Double(updatedMap.regions.count)) * 100
+        return total / Double(updatedMap.regions.count)
     }
-    
-    /// Reset recovery map
+
+    /// Reset recovery map, clearing any manual overrides.
     public func reset() {
         recoveryLock.withLock {
             recoveryMap = BodyMapRecovery(lastUpdated: now())
+            manualReadiness.removeAll()
             restorationActivity?.removeAll()
         }
     }
@@ -117,5 +166,15 @@ extension RecoveryStatus {
         case .fatigued: return 0.5
         case .sore: return 0.25
         }
+    }
+}
+
+// MARK: - Status-Based Readiness
+
+extension BodyMapRecovery {
+    /// Status-based readiness percentage (0...100) for a region.
+    /// Regions with no recorded fatigue read as fully recovered.
+    public func readinessPercentage(for region: BodyRegion) -> Double {
+        (regions[region] ?? .recovered).recoveryScore * 100
     }
 }
