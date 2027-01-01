@@ -77,7 +77,7 @@ extension ActiveSessionView {
 
     // MARK: - Finish
 
-    func exerciseSummaries() -> [WorkoutSummaryExercise] {
+    func exerciseSummaries(prExerciseNames: Set<String> = []) -> [WorkoutSummaryExercise] {
         exercises.map { exercise in
             let pairs = session.setOverrides[exercise.id] ?? defaultSets(for: exercise)
             let logged = pairs.indices.filter { isSetCompleted(we: exercise, index: $0) }.map { pairs[$0] }
@@ -89,7 +89,7 @@ extension ActiveSessionView {
                 setsDone: logged.count,
                 setsPlanned: setCount(for: exercise),
                 volume: volume,
-                isPR: false
+                isPR: prExerciseNames.contains(exercise.exercise.name.lowercased())
             )
         }
     }
@@ -98,13 +98,21 @@ extension ActiveSessionView {
         commitFocusedField()
         focusedField = nil
         let duration = Date().timeIntervalSince(startedAt)
+        let detectedPRs: [DetectedWorkoutPR] = {
+            guard let active = workout, let history = betterFit?.getWorkoutHistory() else {
+                return []
+            }
+            return StrengthAnalytics.detectNewPRs(in: active, against: history)
+        }()
+        let prNames = Set(detectedPRs.map { $0.exerciseName.lowercased() })
         var summary = WorkoutSummaryData(
             name: workout?.name ?? "Session",
             duration: duration,
-            exercises: exerciseSummaries()
+            exercises: exerciseSummaries(prExerciseNames: prNames)
         )
         summary.volume = summary.exercises.reduce(0) { $0 + $1.volume }
         summary.sets = summary.exercises.reduce(0) { $0 + $1.setsDone }
+        summary.detectedPRs = detectedPRs
         // Captured here, before `onEnd()` completes the workout and records it
         // in the recovery map, so "from" reflects the pre-workout state.
         summary.recoveryEffects = sessionRecoveryEffects()

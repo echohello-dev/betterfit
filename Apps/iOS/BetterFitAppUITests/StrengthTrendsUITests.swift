@@ -102,10 +102,19 @@ final class StrengthTrendsUITests: XCTestCase {
         XCTAssertTrue(tabBar.waitForExistence(timeout: 10), "Tab bar should appear")
 
         let trendsTab = tabBar.buttons["Trends"]
-        guard trendsTab.exists else {
-            throw XCTSkip("Trends is not reachable from the tab bar in this build.")
+        if trendsTab.exists {
+            trendsTab.tap()
+            return
         }
-        trendsTab.tap()
+
+        let targetsTab = tabBar.buttons["Targets"]
+        XCTAssertTrue(targetsTab.waitForExistence(timeout: 5), "Targets tab should appear")
+        targetsTab.tap()
+
+        let openTrendsButton = element("targets-open-trends")
+        scrollUntilHittable(openTrendsButton)
+        XCTAssertTrue(openTrendsButton.waitForExistence(timeout: 5), "Strength score link should appear on Targets")
+        openTrendsButton.tap()
     }
 
     private func scrollUntilHittable(_ element: XCUIElement, maxSwipes: Int = 8) {

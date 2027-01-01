@@ -68,6 +68,13 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 20) {
                 identity
                 stats
+                NavigationLink {
+                    TrendsView(theme: theme, betterFit: betterFit)
+                } label: {
+                    StrengthScoreCard(workouts: betterFit.getWorkoutHistory(), theme: theme)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile-open-trends")
                 weeklyTargets
                 records
                 achievements
