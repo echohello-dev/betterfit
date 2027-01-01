@@ -28,11 +28,15 @@ struct LogView: View {
         WorkoutLogFormatting.groupByMonth(history)
     }
 
+    private var trainedSessions: [Workout] {
+        history.filter(\.earnsTrainingCredit)
+    }
+
     private var streakDates: Set<Date> {
         guard streak > 0 else { return [] }
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let workoutDays = Set(history.map { cal.startOfDay(for: $0.date) })
+        let workoutDays = Set(trainedSessions.map { cal.startOfDay(for: $0.date) })
         guard let anchor = workoutDays.contains(today)
             ? today
             : cal.date(byAdding: .day, value: -1, to: today),
@@ -56,7 +60,7 @@ struct LogView: View {
         var values = Array(repeating: 0, count: 26 * 7)
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        for workout in history {
+        for workout in trainedSessions {
             let day = cal.startOfDay(for: workout.date)
             let daysAgo = cal.dateComponents([.day], from: day, to: today).day ?? 0
             guard daysAgo >= 0, daysAgo < values.count else { continue }

@@ -58,7 +58,7 @@ struct RootTabView: View {
     @State private var showProfile = false
     @State private var searchQuery = ""
     @State private var healthKitManager: HealthKitManager?
-    @State private var planManager: WorkoutPlanManager
+    @State var planManager: WorkoutPlanManager
     @State var summaryData: WorkoutSummaryData?
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
@@ -303,7 +303,7 @@ struct RootTabView: View {
         } else if !planManager.usesTrainingSetup, let recommended = betterFit.getRecommendedWorkout() {
             workoutToStart = recommended
         } else {
-            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date())
+            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date(), tracksSets: true)
         }
 
         workoutToStart.date = .now

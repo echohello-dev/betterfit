@@ -197,7 +197,7 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
         }
         let url = request.url!
         let stub = Self.lock.withLock { Self.stubs[url.host!] }!
-        if stub.isDisconnected(url.lastPathComponent) {
+        if stub.isDisconnected(url.lastPathComponent == "credit_workouts" ? "user_profiles" : url.lastPathComponent) {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }

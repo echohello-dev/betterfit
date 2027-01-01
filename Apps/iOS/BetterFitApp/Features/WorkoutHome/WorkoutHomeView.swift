@@ -34,13 +34,20 @@ struct WorkoutHomeView: View {
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
     @State private var startAfterPreviewDismisses = false
+    @State var historyRevision = 0
     /// When set, the add-exercise sheet swaps this exercise in place (Replace flow).
     @State var replaceTargetId: UUID?
     #if DEBUG
-        @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = true
+        @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = false
     #else
         var demoModeEnabled: Bool { false }
     #endif
+
+    var isDemoModeActive: Bool {
+        if let demoModeOverride { return demoModeOverride }
+        if ProcessInfo.processInfo.arguments.contains("DEMO_MODE") { return true }
+        return demoModeEnabled
+    }
 
     init(
         betterFit: BetterFit,
@@ -78,7 +85,10 @@ struct WorkoutHomeView: View {
     }
 
     var plannedMinutes: Int {
-        max(20, exercises.count * 6)
+        if let targetDuration = todayPlan?.targetDurationMinutes {
+            return targetDuration
+        }
+        return max(20, exercises.count * 6)
     }
 
     var muscleCount: Int {
@@ -99,25 +109,16 @@ struct WorkoutHomeView: View {
         return "Today · \(type)"
     }
 
-    var suggested: [(name: String, meta: String, dim: Bool)] {
-        [
-            (sessionName, "Recommended · \(plannedMinutes) min · based on recovery", false),
-            ("Legs A", "52 min · quads and glutes", false),
-            ("Push B", "44 min · chest and shoulders", true),
-        ]
+    var suggestedSessions: [HomeSessionOption] {
+        buildSuggestedSessions()
     }
 
-    var frequent: [(name: String, meta: String, dim: Bool)] {
-        [
-            ("Pull B", "Done 14 times · last Tuesday", false),
-            ("Push A", "Done 12 times · last Monday", false),
-            ("Legs A", "Done 9 times · last Thursday", false),
-            ("Conditioning", "Done 6 times · last Saturday", false),
-        ]
+    var frequentSessions: [HomeSessionOption] {
+        buildFrequentSessions()
     }
 
-    var otherSessionItems: [(name: String, meta: String, dim: Bool)] {
-        source == "suggested" ? suggested : frequent
+    var otherSessionOptions: [HomeSessionOption] {
+        source == "suggested" ? suggestedSessions : frequentSessions
     }
 
     // MARK: - Body
@@ -131,7 +132,10 @@ struct WorkoutHomeView: View {
                 .bfLedgerListRow(inset: 0)
             workList
             if !hasActiveWorkout {
-                otherSessions.bfLedgerListRow()
+                // Keep the last session reachable above the floating Start button at rest.
+                otherSessions
+                    .padding(.bottom, BFControlSize.buttonLarge + BFSpacing.sm)
+                    .bfLedgerListRow()
             }
         }
         .bfLedgerList()
@@ -141,6 +145,13 @@ struct WorkoutHomeView: View {
             topBar
         }
         .onAppear(perform: loadPlan)
+        .onReceive(NotificationCenter.default.publisher(for: BetterFit.historyDidChangeNotification)) { event in
+            guard event.object as? BetterFit === betterFit else { return }
+            historyRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { _ in
+            historyRevision += 1
+        }
         .sheet(isPresented: $showAddExercise, onDismiss: { replaceTargetId = nil }) {
             AddExerciseSheet(theme: theme, isReplacing: replaceTargetId != nil) { planned in
                 if let targetId = replaceTargetId {

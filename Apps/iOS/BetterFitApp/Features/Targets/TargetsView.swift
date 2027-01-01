@@ -9,26 +9,25 @@ struct TargetsView: View {
     let theme: AppTheme
     var planManager: WorkoutPlanManager?
 
+    @State private var history: [Workout]?
+    @State private var loadedStreakCurrent: Int?
+    @State private var loadedStreakBest: Int?
+
     // MARK: - Data
 
-    private var weekStart: Date {
-        let cal = Calendar.current
-        return cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())) ?? Date()
+    private var currentHistory: [Workout] {
+        history ?? betterFit.getWorkoutHistory()
     }
 
-    private var weekWorkouts: [Workout] {
-        betterFit.getWorkoutHistory().filter { $0.isCompleted && $0.date >= weekStart }
-    }
-
-    private var trailingWorkouts: [Workout] {
-        guard let start = Calendar.current.date(byAdding: .day, value: -28, to: weekStart) else { return [] }
-        return betterFit.getWorkoutHistory().filter {
-            $0.isCompleted && $0.date >= start && $0.date < weekStart
-        }
+    private var summary: WeeklyTargetsSummary {
+        WeeklyTargetsSummary(
+            workouts: currentHistory,
+            plannedWorkoutsThisWeek: plannedWorkouts
+        )
     }
 
     private var workoutsDone: Int {
-        weekWorkouts.count
+        summary.workoutsDone
     }
 
     private var plannedWorkouts: Int {
@@ -36,49 +35,39 @@ struct TargetsView: View {
     }
 
     private var workoutsTarget: Int? {
-        if plannedWorkouts > 0 { return plannedWorkouts }
-        let average = Double(trailingWorkouts.count) / 4
-        return average.rounded() >= 1 ? Int(average.rounded()) : nil
+        summary.workoutsTarget
     }
 
     private var weekVolumeK: Double {
-        weekWorkouts.reduce(0.0) { $0 + loadVolume($1) } / 1000
+        summary.weekVolumeKilograms / 1000
     }
 
     private var weekTimeH: Double {
-        weekWorkouts.reduce(0.0) { $0 + ($1.duration ?? 0) } / 3600
+        summary.weekDurationSeconds / 3600
     }
 
     private var volumeTargetK: Double? {
-        let total = trailingWorkouts.reduce(0.0) { $0 + loadVolume($1) } / 1000
-        return total > 0 ? total / 4 : nil
+        summary.trailingAverageVolumeKilograms.map { $0 / 1000 }
     }
 
     private var timeTargetH: Double? {
-        let total = trailingWorkouts.reduce(0.0) { $0 + ($1.duration ?? 0) } / 3600
-        return total > 0 ? total / 4 : nil
+        summary.trailingAverageDurationSeconds.map { $0 / 3600 }
     }
 
     private var hasLoadData: Bool {
-        betterFit.getWorkoutHistory().contains { loadVolume($0) > 0 }
+        summary.hasLoadData
     }
 
     private var hasDurationData: Bool {
-        betterFit.getWorkoutHistory().contains { ($0.duration ?? 0) > 0 }
-    }
-
-    private func loadVolume(_ workout: Workout) -> Double {
-        workout.exercises.reduce(0.0) { total, exercise in
-            total + exercise.sets.reduce(0.0) { $0 + (Double($1.reps) * ($1.weight ?? 0)) }
-        }
+        summary.hasDurationData
     }
 
     private var streakCurrent: Int {
-        betterFit.socialManager.getCurrentStreak()
+        loadedStreakCurrent ?? betterFit.socialManager.getCurrentStreak()
     }
 
     private var streakBest: Int {
-        max(betterFit.socialManager.getLongestStreak(), streakCurrent)
+        max(loadedStreakBest ?? betterFit.socialManager.getLongestStreak(), streakCurrent)
     }
 
     private var weekDays: [WorkoutPlanDay] {
@@ -184,6 +173,21 @@ struct TargetsView: View {
                     .tracking(BFTypography.displayTracking)
             }
         }
+        .onAppear {
+            refreshData()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BetterFit.historyDidChangeNotification)) { _ in
+            refreshData()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { _ in
+            refreshData()
+        }
+    }
+
+    private func refreshData() {
+        history = betterFit.getWorkoutHistory()
+        loadedStreakCurrent = betterFit.socialManager.getCurrentStreak()
+        loadedStreakBest = betterFit.socialManager.getLongestStreak()
     }
 
     // MARK: - Slab
@@ -196,6 +200,7 @@ struct TargetsView: View {
                     Text("\(workoutsDone)")
                         .font(BFTypography.readout)
                         .foregroundStyle(BFColors.identityInk)
+                        .accessibilityIdentifier("targets-workouts-done")
                     if let workoutsTarget {
                         Text("/ \(workoutsTarget)")
                             .font(BFTypography.screenTitle)
@@ -285,20 +290,37 @@ struct TargetsView: View {
             if day.exercises.isEmpty { return "Rest" }
             return "Session"
         }()
-        let isRest = day.isRest || (day.exercises.isEmpty && day.workoutType == nil)
+        let isRest = day.isScheduledRest
+        let isCompleted = summary.isPlanDayCompleted(
+            date: day.date,
+            markedCompleted: day.isCompleted,
+            isRest: isRest
+        )
+        let meta: String = {
+            if day.isToday {
+                return isCompleted ? "Today · Completed" : "Today"
+            }
+            if isCompleted { return "Completed" }
+            return isRest ? "Scheduled rest" : "Scheduled"
+        }()
         return BFLedgerRow(
             gutter: dayLabel(day.date),
             gutterAccent: day.isToday,
             title: name,
-            meta: day.isToday ? "Today" : day.isCompleted ? "Completed" : isRest ? "Scheduled rest" : "Scheduled",
-            dim: isRest
+            meta: meta,
+            dim: isRest && !isCompleted
         ) {
-            if day.isCompleted {
+            if isCompleted {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(BFColors.accentText(for: colorScheme))
+                    .accessibilityLabel("Completed")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(
+            day.isToday ? "targets-week-day-today" : "targets-week-day-\(dayLabel(day.date))"
+        )
     }
 
     private func dayLabel(_ date: Date) -> String {

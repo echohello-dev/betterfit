@@ -149,6 +149,7 @@ extension RootTabView {
             sessionStorageError = "Your workout could not be saved. Your session is still open. Please try again."
             return
         }
+        planManager.markDayCompleted(for: workout)
         // Summary and Log describe the same successfully saved snapshot.
         summaryData?.duration = workout.duration ?? 0
         summaryData?.volume = workout.completedVolumeKilograms

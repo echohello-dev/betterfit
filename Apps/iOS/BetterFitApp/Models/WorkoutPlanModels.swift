@@ -11,7 +11,10 @@ struct WorkoutPlanDay: Identifiable, Equatable {
     var name: String?
     var workoutType: WorkoutType?
     var exercises: [PlannedExercise]
+    var targetDurationMinutes: Int?
     var isRest: Bool
+
+    var isScheduledRest: Bool { isRest || (exercises.isEmpty && workoutType == nil) }
     var isCompleted: Bool
 
     init(
@@ -20,6 +23,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         workoutType: WorkoutType? = nil,
         name: String? = nil,
         exercises: [PlannedExercise] = [],
+        targetDurationMinutes: Int? = nil,
         isRest: Bool = false,
         isCompleted: Bool = false
     ) {
@@ -28,6 +32,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         self.name = name
         self.workoutType = workoutType
         self.exercises = exercises
+        self.targetDurationMinutes = targetDurationMinutes
         self.isRest = isRest
         self.isCompleted = isCompleted
     }
@@ -60,7 +65,8 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         return Workout(
             name: workoutName,
             exercises: workoutExercises,
-            date: date
+            date: date,
+            duration: targetDurationMinutes.map { TimeInterval($0 * 60) }
         )
     }
 }
@@ -115,6 +121,7 @@ final class WorkoutPlanManager {
     private var equipment: Set<Equipment>
     private var editedDates: Set<Date> = []
     var usesTrainingSetup: Bool { trainingSetup != nil }
+    var configuredDurationMinutes: Int? { trainingSetup?.workoutDurationMinutes }
 
     // Push/Pull/Legs split pattern
     private let splitPattern: [WorkoutType?] = [.push, nil, .pull, .legs, nil, .upper, nil]
@@ -155,6 +162,7 @@ final class WorkoutPlanManager {
                 date: date,
                 workoutType: workoutType,
                 exercises: exercises,
+                targetDurationMinutes: isRest ? nil : trainingSetup?.workoutDurationMinutes,
                 isRest: isRest
             )
         }
@@ -228,21 +236,39 @@ final class WorkoutPlanManager {
         if var planDay = planDays[startOfDay] {
             planDay.exercises = exercises
             planDay.isRest = exercises.isEmpty
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: planDay.isRest)
             planDays[startOfDay] = planDay
         } else {
             planDays[startOfDay] = WorkoutPlanDay(
                 date: startOfDay,
                 workoutType: .fullBody,
                 exercises: exercises,
+                targetDurationMinutes: dayDuration(isRest: exercises.isEmpty),
                 isRest: exercises.isEmpty
             )
         }
+    }
+
+    private func dayDuration(requested: Int? = nil, current: Int? = nil, isRest: Bool) -> Int? {
+        TrainingSetupPreferences.dayDurationMinutes(
+            requested: requested,
+            current: current,
+            configured: configuredDurationMinutes,
+            isRest: isRest
+        )
     }
 
     /// Replace an entire plan day (type + exercises).
     func replaceDay(_ day: WorkoutPlanDay) {
         let startOfDay = calendar.startOfDay(for: day.date)
         editedDates.insert(startOfDay)
+        let existing = planDays[startOfDay]
+        let resolvedDuration = dayDuration(
+            requested: day.targetDurationMinutes,
+            current: existing?.targetDurationMinutes,
+            isRest: day.isRest
+        )
         // Keep date keyed consistently.
         planDays[startOfDay] = WorkoutPlanDay(
             id: day.id,
@@ -250,6 +276,7 @@ final class WorkoutPlanManager {
             workoutType: day.workoutType,
             name: day.name,
             exercises: day.exercises,
+            targetDurationMinutes: resolvedDuration,
             isRest: day.isRest,
             isCompleted: day.isCompleted
         )
@@ -261,6 +288,9 @@ final class WorkoutPlanManager {
         editedDates.insert(startOfDay)
         if var planDay = planDays[startOfDay] {
             planDay.exercises.append(exercise)
+            planDay.isRest = false
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: false)
             planDays[startOfDay] = planDay
         } else {
             // Create a new plan day if one doesn't exist
@@ -268,6 +298,7 @@ final class WorkoutPlanManager {
                 date: startOfDay,
                 workoutType: .fullBody,
                 exercises: [exercise],
+                targetDurationMinutes: dayDuration(isRest: false),
                 isRest: false
             )
             planDays[startOfDay] = newDay
@@ -285,6 +316,9 @@ final class WorkoutPlanManager {
         if var planDay = planDays[startOfDay], planDay.exercises.indices.contains(index) {
             editedDates.insert(startOfDay)
             planDay.exercises.remove(at: index)
+            planDay.isRest = planDay.exercises.isEmpty
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: planDay.isRest)
             planDays[startOfDay] = planDay
         }
     }
@@ -312,7 +346,7 @@ final class WorkoutPlanManager {
     /// Mark a day as completed
     func markDayCompleted(_ date: Date) {
         let startOfDay = calendar.startOfDay(for: date)
-        if var planDay = planDays[startOfDay] {
+        if var planDay = planDays[startOfDay], !planDay.isScheduledRest {
             planDay.isCompleted = true
             planDays[startOfDay] = planDay
         }
@@ -336,10 +370,10 @@ final class WorkoutPlanManager {
                     targetWeight: "95 lbs", muscleGroups: ["Shoulders", "Triceps"]),
                 PlannedExercise(
                     name: "Incline Dumbbell Press", category: .push, sets: 3, reps: "10",
-                    targetWeight: "50 lbs", muscleGroups: ["Upper Chest"]),
+                    targetWeight: "50 lbs", muscleGroups: ["Upper Chest"], equipmentRequired: .dumbbell),
                 PlannedExercise(
                     name: "Tricep Pushdowns", category: .push, sets: 3, reps: "12",
-                    targetWeight: "40 lbs", muscleGroups: ["Triceps"]),
+                    targetWeight: "40 lbs", muscleGroups: ["Triceps"], equipmentRequired: .cable),
             ]
         case .pull:
             return [
@@ -348,13 +382,13 @@ final class WorkoutPlanManager {
                     muscleGroups: ["Back", "Hamstrings", "Glutes"]),
                 PlannedExercise(
                     name: "Pull-ups", category: .pull, sets: 4, reps: "8",
-                    muscleGroups: ["Lats", "Biceps"]),
+                    muscleGroups: ["Lats", "Biceps"], equipmentRequired: .other),
                 PlannedExercise(
                     name: "Barbell Row", category: .pull, sets: 3, reps: "8",
                     targetWeight: "135 lbs", muscleGroups: ["Back", "Biceps"]),
                 PlannedExercise(
                     name: "Face Pulls", category: .pull, sets: 3, reps: "15",
-                    targetWeight: "30 lbs", muscleGroups: ["Rear Delts", "Traps"]),
+                    targetWeight: "30 lbs", muscleGroups: ["Rear Delts", "Traps"], equipmentRequired: .cable),
             ]
         case .legs:
             return [
@@ -366,10 +400,10 @@ final class WorkoutPlanManager {
                     targetWeight: "135 lbs", muscleGroups: ["Hamstrings", "Glutes"]),
                 PlannedExercise(
                     name: "Leg Press", category: .legs, sets: 3, reps: "12",
-                    targetWeight: "270 lbs", muscleGroups: ["Quads"]),
+                    targetWeight: "270 lbs", muscleGroups: ["Quads"], equipmentRequired: .machine),
                 PlannedExercise(
                     name: "Calf Raises", category: .legs, sets: 4, reps: "15",
-                    targetWeight: "100 lbs", muscleGroups: ["Calves"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Calves"], equipmentRequired: .machine),
             ]
         case .upper:
             return [
@@ -384,7 +418,7 @@ final class WorkoutPlanManager {
                     targetWeight: "65 lbs", muscleGroups: ["Shoulders"]),
                 PlannedExercise(
                     name: "Lat Pulldown", category: .pull, sets: 3, reps: "10",
-                    targetWeight: "100 lbs", muscleGroups: ["Lats"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Lats"], equipmentRequired: .cable),
             ]
         case .lower:
             return [
@@ -393,13 +427,13 @@ final class WorkoutPlanManager {
                     muscleGroups: ["Quads", "Glutes"]),
                 PlannedExercise(
                     name: "Leg Curl", category: .legs, sets: 3, reps: "12",
-                    targetWeight: "80 lbs", muscleGroups: ["Hamstrings"]),
+                    targetWeight: "80 lbs", muscleGroups: ["Hamstrings"], equipmentRequired: .machine),
                 PlannedExercise(
                     name: "Hip Thrust", category: .legs, sets: 3, reps: "10",
                     targetWeight: "135 lbs", muscleGroups: ["Glutes"]),
                 PlannedExercise(
                     name: "Calf Raises", category: .legs, sets: 3, reps: "15",
-                    targetWeight: "100 lbs", muscleGroups: ["Calves"]),
+                    targetWeight: "100 lbs", muscleGroups: ["Calves"], equipmentRequired: .machine),
             ]
         case .fullBody:
             return [
@@ -420,7 +454,7 @@ final class WorkoutPlanManager {
             return [
                 PlannedExercise(
                     name: "Treadmill Run", category: .cardio, sets: 1, reps: "30 min",
-                    muscleGroups: ["Cardio"])
+                    muscleGroups: ["Cardio"], equipmentRequired: .machine)
             ]
         case .rest:
             return []
