@@ -15,6 +15,8 @@ extension BetterFit {
         scope: TrainingSetupScope = .guest,
         shouldApply: @MainActor () -> Bool = { true }
     ) async {
+        await initialLoad?.value
+        guard shouldApply() else { return }
         let savedPlans = try? await persistenceService.getPlans()
         guard shouldApply() else { return }
 

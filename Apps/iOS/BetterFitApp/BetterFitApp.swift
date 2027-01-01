@@ -133,13 +133,13 @@ struct BetterFitApp: App {
                     }
                 }
             }
-            .onChange(of: authService.isAuthenticated) { _, isAuthenticated in
-                guard isAuthenticated, config.isSupabaseConfigured else { return }
-                showSignIn = false
-                Task {
-                    await migrateGuestDataIfNeeded()
-                    guard authService.isAuthenticated else { return }
+            .onChange(of: authService.user?.id) { _, accountID in
+                guard config.isSupabaseConfigured, !isDemoMode else { return }
+                if accountID != nil {
+                    showSignIn = false
                     initializeBetterFitWithSupabasePersistence()
+                } else {
+                    initializeBetterFitWithLocalPersistence()
                 }
             }
         }
@@ -179,21 +179,6 @@ struct BetterFitApp: App {
         }
     }
 
-    // MARK: - Data Migration
-
-    private func migrateGuestDataIfNeeded() async {
-        guard authService.isAuthenticated, let accountID = authService.user?.id else { return }
-        do {
-            try await GuestDataMigration.copy(
-                from: setupDefaults,
-                to: authService.makePersistenceService(),
-                isCurrentAccount: { authService.isAuthenticated && authService.user?.id == accountID }
-            )
-        } catch {
-            print("Failed to migrate guest data: \(error)")
-        }
-    }
-
     // MARK: - Onboarding and account
 
     @MainActor
@@ -229,8 +214,6 @@ struct BetterFitApp: App {
     private func signOut() {
         Task {
             try? await authService.signOut()
-            guard !authService.isAuthenticated else { return }
-            initializeBetterFitWithLocalPersistence()
         }
     }
 }
