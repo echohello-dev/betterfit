@@ -11,6 +11,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
     var name: String?
     var workoutType: WorkoutType?
     var exercises: [PlannedExercise]
+    var targetDurationMinutes: Int?
     var isRest: Bool
     var isCompleted: Bool
 
@@ -20,6 +21,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         workoutType: WorkoutType? = nil,
         name: String? = nil,
         exercises: [PlannedExercise] = [],
+        targetDurationMinutes: Int? = nil,
         isRest: Bool = false,
         isCompleted: Bool = false
     ) {
@@ -28,6 +30,7 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         self.name = name
         self.workoutType = workoutType
         self.exercises = exercises
+        self.targetDurationMinutes = targetDurationMinutes
         self.isRest = isRest
         self.isCompleted = isCompleted
     }
@@ -60,7 +63,8 @@ struct WorkoutPlanDay: Identifiable, Equatable {
         return Workout(
             name: workoutName,
             exercises: workoutExercises,
-            date: date
+            date: date,
+            duration: targetDurationMinutes.map { TimeInterval($0 * 60) }
         )
     }
 }
@@ -115,6 +119,7 @@ final class WorkoutPlanManager {
     private var equipment: Set<Equipment>
     private var editedDates: Set<Date> = []
     var usesTrainingSetup: Bool { trainingSetup != nil }
+    var configuredDurationMinutes: Int? { trainingSetup?.workoutDurationMinutes }
 
     // Push/Pull/Legs split pattern
     private let splitPattern: [WorkoutType?] = [.push, nil, .pull, .legs, nil, .upper, nil]
@@ -155,6 +160,7 @@ final class WorkoutPlanManager {
                 date: date,
                 workoutType: workoutType,
                 exercises: exercises,
+                targetDurationMinutes: isRest ? nil : trainingSetup?.workoutDurationMinutes,
                 isRest: isRest
             )
         }
@@ -228,21 +234,39 @@ final class WorkoutPlanManager {
         if var planDay = planDays[startOfDay] {
             planDay.exercises = exercises
             planDay.isRest = exercises.isEmpty
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: planDay.isRest)
             planDays[startOfDay] = planDay
         } else {
             planDays[startOfDay] = WorkoutPlanDay(
                 date: startOfDay,
                 workoutType: .fullBody,
                 exercises: exercises,
+                targetDurationMinutes: dayDuration(isRest: exercises.isEmpty),
                 isRest: exercises.isEmpty
             )
         }
+    }
+
+    private func dayDuration(requested: Int? = nil, current: Int? = nil, isRest: Bool) -> Int? {
+        TrainingSetupPreferences.dayDurationMinutes(
+            requested: requested,
+            current: current,
+            configured: configuredDurationMinutes,
+            isRest: isRest
+        )
     }
 
     /// Replace an entire plan day (type + exercises).
     func replaceDay(_ day: WorkoutPlanDay) {
         let startOfDay = calendar.startOfDay(for: day.date)
         editedDates.insert(startOfDay)
+        let existing = planDays[startOfDay]
+        let resolvedDuration = dayDuration(
+            requested: day.targetDurationMinutes,
+            current: existing?.targetDurationMinutes,
+            isRest: day.isRest
+        )
         // Keep date keyed consistently.
         planDays[startOfDay] = WorkoutPlanDay(
             id: day.id,
@@ -250,6 +274,7 @@ final class WorkoutPlanManager {
             workoutType: day.workoutType,
             name: day.name,
             exercises: day.exercises,
+            targetDurationMinutes: resolvedDuration,
             isRest: day.isRest,
             isCompleted: day.isCompleted
         )
@@ -261,6 +286,9 @@ final class WorkoutPlanManager {
         editedDates.insert(startOfDay)
         if var planDay = planDays[startOfDay] {
             planDay.exercises.append(exercise)
+            planDay.isRest = false
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: false)
             planDays[startOfDay] = planDay
         } else {
             // Create a new plan day if one doesn't exist
@@ -268,6 +296,7 @@ final class WorkoutPlanManager {
                 date: startOfDay,
                 workoutType: .fullBody,
                 exercises: [exercise],
+                targetDurationMinutes: dayDuration(isRest: false),
                 isRest: false
             )
             planDays[startOfDay] = newDay
@@ -285,6 +314,9 @@ final class WorkoutPlanManager {
         if var planDay = planDays[startOfDay], planDay.exercises.indices.contains(index) {
             editedDates.insert(startOfDay)
             planDay.exercises.remove(at: index)
+            planDay.isRest = planDay.exercises.isEmpty
+            planDay.targetDurationMinutes = dayDuration(
+                current: planDay.targetDurationMinutes, isRest: planDay.isRest)
             planDays[startOfDay] = planDay
         }
     }
