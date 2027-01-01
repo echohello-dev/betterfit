@@ -41,8 +41,8 @@ extension WorkoutHomeView {
             title: sessionName,
             specs: [
                 BFSpecItem(value: "\(exercises.count)", label: "Exercises"),
-                BFSpecItem(value: "\(plannedMinutes)'", label: "Planned"),
-                BFSpecItem(value: "\(max(muscleCount, 1))", label: "Muscles"),
+                BFSpecItem(value: exercises.isEmpty ? "0'" : "\(plannedMinutes)'", label: "Planned"),
+                BFSpecItem(value: "\(muscleCount)", label: "Muscles")
             ],
             yellow: theme.prefersYellowHeaders
         ) {
@@ -57,7 +57,7 @@ extension WorkoutHomeView {
     // MARK: - Quick actions
 
     var quickActions: some View {
-        BFQuickActions(items: [
+        var items: [BFQuickAction] = [
             BFQuickAction(
                 systemImage: "dumbbell.fill",
                 label: gymProfiles.active.name,
@@ -67,14 +67,23 @@ extension WorkoutHomeView {
             },
             BFQuickAction(systemImage: "arrow.left.arrow.right", label: "Swap session") {
                 cycleSession()
-            },
-            BFQuickAction(systemImage: "arrow.counterclockwise", label: "Repeat last") {
-                repeatLast()
-            },
-            BFQuickAction(systemImage: "clock", label: "Trim to 30 min") {
-                trimToThirty()
-            },
-        ])
+            }
+        ]
+        if !recordedWorkoutHistory.isEmpty {
+            items.append(
+                BFQuickAction(systemImage: "arrow.counterclockwise", label: "Repeat last") {
+                    repeatLast()
+                }
+            )
+        }
+        if exercises.count > 5 {
+            items.append(
+                BFQuickAction(systemImage: "clock", label: "Trim to 30 min") {
+                    trimToThirty()
+                }
+            )
+        }
+        return BFQuickActions(items: items)
     }
 
     // MARK: - The work
@@ -82,8 +91,19 @@ extension WorkoutHomeView {
     @ViewBuilder
     var workList: some View {
         let totalSets = exercises.reduce(0) { $0 + $1.sets }
-        BFSectionRule(label: "The work", trailing: "\(totalSets) sets · Swipe to edit")
+        let trailingText = exercises.isEmpty ? "0 sets" : "\(totalSets) sets · Swipe to edit"
+        BFSectionRule(label: "The work", trailing: trailingText)
             .bfLedgerListRow()
+
+        if exercises.isEmpty {
+            BFEmptyState(
+                systemImage: todayPlan?.isRest == true ? "moon.zzz" : "dumbbell",
+                title: todayPlan?.isRest == true ? "Scheduled rest day" : "No exercises planned",
+                message: "Add an exercise below, update your gym equipment, or pick a suggested session."
+            )
+            .accessibilityIdentifier("home-work-empty-state")
+            .bfLedgerListRow()
+        }
 
         ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
             let summary = exerciseSummary(exercise, index: index)
@@ -169,53 +189,84 @@ extension WorkoutHomeView {
     // MARK: - Start something else
 
     var otherSessions: some View {
-        let list = source == "suggested" ? suggested : frequent
+        let list = otherSessionOptions
+        let trailingLabel: String = {
+            if source == "suggested" {
+                return isDemoModeActive ? "Based on recovery" : "Fits \(gymProfiles.active.name)"
+            }
+            return list.isEmpty ? "Your history" : "Most used"
+        }()
+
         return VStack(alignment: .leading, spacing: 0) {
-            BFSectionRule(
-                label: "Start something else",
-                trailing: source == "suggested" ? "Based on recovery" : "Most used"
-            )
+            BFSectionRule(label: "Start something else", trailing: trailingLabel)
             BFSourceSwitch(
                 selection: $source,
                 options: [("suggested", "Suggested"), ("frequent", "Frequent")]
             )
 
-            VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.name) { _, item in
-                    let preview = previewForName(item.name)
-                    let thumbnail = preview?.exercises.lazy.compactMap {
-                        ExerciseDemoThumbnail.image(for: $0.name, style: exerciseDemoStyle, colorScheme: colorScheme)
-                    }.first
-                    BFLedgerRow(
-                        systemImage: "dumbbell.fill",
-                        thumbnail: thumbnail,
-                        title: item.name,
-                        meta: item.meta,
-                        dim: item.dim
-                    ) {
-                        Button {
-                            if let preview { startPreview(preview) }
-                        } label: {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(BFColors.accentText(for: colorScheme))
-                                .frame(width: 44, height: 44)
-                                .background(Circle().fill(BFColors.surfaceRaised(for: colorScheme)))
-                                .overlay {
-                                    Circle().stroke(BFColors.border(for: colorScheme), lineWidth: 1)
-                                }
+            if list.isEmpty {
+                otherSessionsEmptyState
+                    .padding(.top, 8)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                        let thumbnail = item.preview.exercises.lazy.compactMap {
+                            ExerciseDemoThumbnail.image(
+                                for: $0.name,
+                                style: exerciseDemoStyle,
+                                colorScheme: colorScheme
+                            )
+                        }.first
+                        BFLedgerRow(
+                            systemImage: "dumbbell.fill",
+                            thumbnail: thumbnail,
+                            title: item.name,
+                            titleIdentifier: "home-\(source)-row-\(index)",
+                            meta: item.meta,
+                            dim: item.dim
+                        ) {
+                            Button {
+                                startPreview(item.preview)
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(BFColors.accentText(for: colorScheme))
+                                    .frame(width: 44, height: 44)
+                                    .background(Circle().fill(BFColors.surfaceRaised(for: colorScheme)))
+                                    .overlay {
+                                        Circle().stroke(BFColors.border(for: colorScheme), lineWidth: 1)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Start \(item.name)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Start \(item.name)")
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            workoutPreview = item.preview
+                        }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if let preview { workoutPreview = preview }
-                    }
-
                 }
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var otherSessionsEmptyState: some View {
+        if source == "frequent" {
+            BFEmptyState(
+                systemImage: "clock.arrow.circlepath",
+                title: "No frequent workouts yet",
+                message: "Finish a workout and your repeat sessions will appear here for one-tap restart."
+            )
+            .accessibilityIdentifier("home-frequent-empty-state")
+        } else {
+            BFEmptyState(
+                systemImage: "dumbbell",
+                title: "No matching sessions",
+                message: "Update your gym equipment to see more workout options for \(gymProfiles.active.name)."
+            )
+            .accessibilityIdentifier("home-suggested-empty-state")
         }
     }
 }

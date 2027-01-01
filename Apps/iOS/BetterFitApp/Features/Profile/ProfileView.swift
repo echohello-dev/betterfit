@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - Me — DS lists + cards
 
 struct ProfileView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) var colorScheme
     @Environment(\.dismiss) private var dismiss
 
     let betterFit: BetterFit
@@ -13,11 +13,29 @@ struct ProfileView: View {
     let user: AuthenticatedUser?
     let onShowSignIn: () -> Void
     let onLogout: (() -> Void)?
+    var demoModeOverride: Bool?
 
     @State private var showSettings = false
+    @State private var historyRevision = 0
     @AppStorage(AppTheme.storageKey) private var storedTheme: String = AppTheme.defaultTheme.rawValue
+    @AppStorage(WeightUnitSetting.storageKey) var weightUnitRaw: String = WeightUnitSetting.lbs.rawValue
+    #if DEBUG
+        @AppStorage("betterfit.workoutHome.demoMode") var demoModeEnabled = false
+    #else
+        var demoModeEnabled: Bool { false }
+    #endif
 
-    private var displayName: String {
+    var isDemoModeActive: Bool {
+        if let demoModeOverride { return demoModeOverride }
+        if ProcessInfo.processInfo.arguments.contains("DEMO_MODE") { return true }
+        return demoModeEnabled
+    }
+
+    var weightUnit: WeightUnitSetting {
+        WeightUnitSetting(rawValue: weightUnitRaw) ?? .lbs
+    }
+
+    var displayName: String {
         if isGuest { return "Guest" }
         if let email = user?.email {
             return email.split(separator: "@").first.map(String.init) ?? "Athlete"
@@ -25,28 +43,24 @@ struct ProfileView: View {
         return "Athlete"
     }
 
-    private var streak: Int { betterFit.socialManager.getCurrentStreak() }
-    private var recovery: Int {
-        Int(betterFit.bodyMapManager.getOverallRecoveryPercentage().rounded())
+    var streak: Int {
+        _ = historyRevision
+        return betterFit.socialManager.getCurrentStreak()
     }
 
-    private var history: [Workout] {
-        betterFit.getWorkoutHistory()
+    var recovery: Int {
+        _ = historyRevision
+        return Int(betterFit.bodyMapManager.getOverallRecoveryPercentage().rounded())
     }
 
-    private var heatmapValues: [Int] {
-        var values = Array(repeating: 0, count: 22 * 7)
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        for workout in history {
-            let days = cal.dateComponents([.day], from: cal.startOfDay(for: workout.date), to: today).day ?? 0
-            guard days >= 0, days < values.count else { continue }
-            values[values.count - 1 - days] = min(4, values[values.count - 1 - days] + 1)
-        }
-        if history.isEmpty {
-            for index in 0..<values.count where index % 4 == 0 { values[index] = (index % 4) + 1 }
-        }
-        return values
+    var summary: ProfileTrainingSummary {
+        _ = historyRevision
+        return ProfileTrainingSummary(
+            workouts: betterFit.getWorkoutHistory(),
+            currentStreak: betterFit.socialManager.getCurrentStreak(),
+            longestStreak: betterFit.socialManager.getLongestStreak(),
+            personalRecords: betterFit.getPersonalRecords()
+        )
     }
 
     var body: some View {
@@ -68,6 +82,13 @@ struct ProfileView: View {
         .bfBackground(theme: theme)
         .navigationTitle("Me")
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(NotificationCenter.default.publisher(for: BetterFit.historyDidChangeNotification)) { event in
+            guard event.object as? BetterFit === betterFit else { return }
+            historyRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { _ in
+            historyRevision += 1
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -94,10 +115,18 @@ struct ProfileView: View {
             )
         }
     }
+}
 
-    // MARK: - Identity
+// MARK: - Profile Sections
 
-    private var identity: some View {
+private extension ProfileView {
+    struct RecordDisplay {
+        let name: String
+        let value: String
+        let when: String
+    }
+
+    var identity: some View {
         HStack(spacing: 14) {
             ProfileAvatar(name: displayName, isGuest: isGuest, size: 58)
             VStack(alignment: .leading, spacing: 4) {
@@ -120,32 +149,39 @@ struct ProfileView: View {
         .padding(.top, 8)
     }
 
-    // MARK: - Stats
-
-    private var stats: some View {
+    var stats: some View {
         HStack(spacing: 10) {
             BFStatTile(systemImage: "flame.fill", value: "\(streak)", label: "Day streak", tint: BFColors.accent)
+                .accessibilityIdentifier("profile-stat-streak")
             BFStatTile(systemImage: "dumbbell.fill", value: volumeLabel, label: "Volume", tint: BFColors.accent)
+                .accessibilityIdentifier("profile-stat-volume")
             BFStatTile(systemImage: "heart.fill", value: "\(recovery)%", label: "Recovery", tint: BFColors.accent)
+                .accessibilityIdentifier("profile-stat-recovery")
         }
     }
 
-    // MARK: - Weekly targets
+    var weeklyTargets: some View {
+        let workoutsValue = Double(summary.weeklyWorkoutsCount)
+        let volumeValue = isDemoModeActive && summary.weeklyVolumeKilograms == 0
+            ? 41.0
+            : summary.weeklyVolumeK(in: weightUnit)
+        let minutesValue = isDemoModeActive && summary.weeklyActiveMinutes == 0
+            ? 186.0
+            : Double(summary.weeklyActiveMinutes)
 
-    private var weeklyTargets: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             BFSectionHeader(title: "Weekly targets")
             BFDSCard {
                 VStack(spacing: 14) {
-                    targetRow(label: "Workouts", value: Double(min(streak, 5)), target: 5, unit: "")
-                    targetRow(label: "Volume", value: 41, target: 60, unit: "k")
-                    targetRow(label: "Active minutes", value: 186, target: 250, unit: "")
+                    targetRow(label: "Workouts", value: workoutsValue, target: 5, unit: "")
+                    targetRow(label: "Volume", value: volumeValue, target: 60, unit: "k")
+                    targetRow(label: "Active minutes", value: minutesValue, target: 250, unit: "")
                 }
             }
         }
     }
 
-    private func targetRow(label: String, value: Double, target: Double, unit: String) -> some View {
+    func targetRow(label: String, value: Double, target: Double, unit: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(label)
@@ -164,91 +200,119 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - Records
-
-    private var records: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    var records: some View {
+        let displayed = resolvedPersonalRecords
+        return VStack(alignment: .leading, spacing: 12) {
             BFSectionHeader(title: "Personal records")
             BFDSCard(padding: 12) {
-                VStack(spacing: 0) {
-                    recordRow(name: "Trap bar deadlift", value: "345 lb", when: "2 weeks ago")
-                    Divider().opacity(0.3)
-                    recordRow(name: "Bench press", value: "205 lb", when: "Last month")
-                    Divider().opacity(0.3)
-                    recordRow(name: "Back squat", value: "285 lb", when: "Last month")
-                }
-            }
-        }
-    }
-
-    private func recordRow(name: String, value: String, when: String) -> some View {
-        BFListRow(systemImage: "trophy.fill", title: name, subtitle: when, iconTint: BFColors.accent) {
-            Text(value)
-                .font(BFTypography.subheadlineEmphasis)
-                .monospacedDigit()
-                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-        }
-    }
-
-    // MARK: - Achievements
-
-    private var achievements: some View {
-        let items: [(icon: String, title: String, done: Bool)] = [
-            ("medal.fill", "Ten in a row", true),
-            ("dumbbell.fill", "Bodyweight bench", true),
-            ("sunrise.fill", "Five 6am sessions", false),
-            ("mountain.2.fill", "100k lb month", false),
-        ]
-        return VStack(alignment: .leading, spacing: 12) {
-            BFSectionHeader(title: "Achievements") {
-                Text("2/4")
-                    .font(BFTypography.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    BFDSCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(
-                                    item.done
-                                        ? BFColors.accentText(for: colorScheme)
-                                        : BFColors.textTertiary(for: colorScheme)
-                                )
-                            Text(item.title)
-                                .font(BFTypography.footnoteEmphasis)
-                                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                            Text(item.done ? "Earned" : "Locked")
-                                .font(BFTypography.caption)
-                                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                if displayed.isEmpty {
+                    BFListRow(
+                        systemImage: "trophy",
+                        title: "No personal records yet",
+                        subtitle: "Complete a weighted set to start tracking your best lifts.",
+                        iconTint: BFColors.textTertiary(for: colorScheme)
+                    )
+                    .accessibilityIdentifier("profile-records-empty")
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(displayed.enumerated()), id: \.offset) { index, record in
+                            if index > 0 { Divider().opacity(0.3) }
+                            BFListRow(
+                                systemImage: "trophy.fill",
+                                title: record.name,
+                                subtitle: record.when,
+                                iconTint: BFColors.accent
+                            ) {
+                                Text(record.value)
+                                    .font(BFTypography.subheadlineEmphasis)
+                                    .monospacedDigit()
+                                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(item.done ? 1 : 0.45)
                     }
                 }
             }
         }
     }
 
-    // MARK: - Year
-
-    private var yearCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            BFSectionHeader(title: "Your year")
-            BFDSCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    ProfileYearHeatmap(values: heatmapValues)
-                    Text("\(history.count > 0 ? history.count : 112) workouts logged. Keep the run going.")
-                        .font(BFTypography.footnote)
-                        .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+    var achievements: some View {
+        let items = isDemoModeActive ? ProfileDemoFixtures.achievements : summary.achievements
+        let earnedCount = items.filter(\.isEarned).count
+        return VStack(alignment: .leading, spacing: 12) {
+            BFSectionHeader(title: "Achievements") {
+                Text("\(earnedCount)/\(items.count)")
+                    .font(BFTypography.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+                    .accessibilityIdentifier("profile-achievements-count")
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(items) { item in
+                    BFDSCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Image(systemName: item.systemImage)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(
+                                    item.isEarned
+                                        ? BFColors.accentText(for: colorScheme)
+                                        : BFColors.textTertiary(for: colorScheme)
+                                )
+                            Text(item.title)
+                                .font(BFTypography.footnoteEmphasis)
+                                .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                            Text(item.isEarned ? "Earned" : "Locked")
+                                .font(BFTypography.caption)
+                                .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .opacity(item.isEarned ? 1 : 0.45)
+                    }
                 }
             }
         }
     }
 
-    private var signInPrompt: some View {
+    var yearCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            BFSectionHeader(title: "Your year")
+            BFDSCard {
+                if isDemoModeActive {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProfileYearHeatmap(
+                            values: summary.hasHeatmapActivity
+                                ? summary.heatmapValues
+                                : ProfileDemoFixtures.heatmapValues
+                        )
+                        let demoCount = summary.totalWorkouts > 0 ? summary.totalWorkouts : 112
+                        Text("\(demoCount) workouts logged. Keep the run going.")
+                            .font(BFTypography.footnote)
+                            .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                    }
+                } else if summary.hasHeatmapActivity {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProfileYearHeatmap(values: summary.heatmapValues)
+                            .accessibilityIdentifier("profile-year-heatmap")
+                        Text(summary.yearSummaryText)
+                            .font(BFTypography.footnote)
+                            .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No activity yet")
+                            .font(BFTypography.subheadlineEmphasis)
+                            .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                        Text(summary.yearSummaryText)
+                            .font(BFTypography.footnote)
+                            .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("profile-year-empty")
+                }
+            }
+        }
+    }
+
+    var signInPrompt: some View {
         Button {
             onShowSignIn()
         } label: {
@@ -258,18 +322,58 @@ struct ProfileView: View {
         .padding(.top, 8)
     }
 
-    // MARK: - Format
-
-    private var volumeLabel: String {
-        let vol = history.reduce(0.0) { sum, workout in
-            sum + workout.exercises.reduce(0.0) { exerciseTotal, ex in
-                exerciseTotal + ex.sets.reduce(0.0) { $0 + (Double($1.reps) * ($1.weight ?? 0)) }
-            }
+    var volumeLabel: String {
+        if isDemoModeActive && summary.totalVolumeKilograms == 0 {
+            return "41k"
         }
-        if vol >= 1000 { return String(format: "%.0fk", vol / 1000) }
-        return vol > 0 ? String(format: "%.0f", vol) : "41k"
+        return summary.formattedVolume(in: weightUnit)
     }
 
+    var resolvedPersonalRecords: [RecordDisplay] {
+        if !summary.topPersonalRecords.isEmpty {
+            return summary.topPersonalRecords.map { record in
+                let displayWeight = weightUnit.convert(record.maxWeightKilograms, from: .kg).rounded()
+                let recency = FrequentWorkoutEntry.relativeDateLabel(for: record.date)
+                return RecordDisplay(
+                    name: record.exerciseName,
+                    value: weightUnit.format(displayWeight),
+                    when: recency.prefix(1).uppercased() + recency.dropFirst()
+                )
+            }
+        }
+        return isDemoModeActive ? ProfileDemoFixtures.personalRecords : []
+    }
+}
+
+// MARK: - Explicit Demo Mode Fixtures
+
+private enum ProfileDemoFixtures {
+    static let personalRecords = [
+        ProfileView.RecordDisplay(name: "Trap bar deadlift", value: "345 lb", when: "2 weeks ago"),
+        ProfileView.RecordDisplay(name: "Bench press", value: "205 lb", when: "Last month"),
+        ProfileView.RecordDisplay(name: "Back squat", value: "285 lb", when: "Last month")
+    ]
+
+    static let achievements = [
+        ProfileTrainingSummary.Achievement(
+            id: "demo-ten", systemImage: "medal.fill", title: "Ten in a row", isEarned: true
+        ),
+        ProfileTrainingSummary.Achievement(
+            id: "demo-bench", systemImage: "dumbbell.fill", title: "Bodyweight bench", isEarned: true
+        ),
+        ProfileTrainingSummary.Achievement(
+            id: "demo-early", systemImage: "sunrise.fill", title: "Five 6am sessions", isEarned: false
+        ),
+        ProfileTrainingSummary.Achievement(
+            id: "demo-volume", systemImage: "mountain.2.fill", title: "100k lb month", isEarned: false
+        )
+    ]
+
+    static var heatmapValues: [Int] {
+        (0..<ProfileTrainingSummary.heatmapDayCount).map { index in
+            index % 4 == 0 ? (index % 4) + 1 : 0
+        }
+    }
 }
 
 // MARK: - Compact year heatmap
@@ -308,7 +412,8 @@ private struct ProfileYearHeatmap: View {
             isGuest: false,
             user: nil,
             onShowSignIn: {},
-            onLogout: {}
+            onLogout: {},
+            demoModeOverride: true
         )
     }
     .preferredColorScheme(.dark)

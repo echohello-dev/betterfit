@@ -55,6 +55,10 @@ extension WorkoutHomeView {
                 exercises: exercises
             )
         }
+        guard isDemoModeActive else {
+            return suggestedSessions.first(where: { $0.name == name })?.preview
+                ?? frequentSessions.first(where: { $0.name == name })?.preview
+        }
         return WorkoutPreviewLibrary.sampleWorkouts.first(where: { $0.name == name })
             ?? WorkoutPreview(
                 name: name,
@@ -89,17 +93,23 @@ extension WorkoutHomeView {
             workoutType = plan.workoutType
             sessionName = plan.isRest ? "Rest day" : "Today's session"
             return
-        } else if exercises.isEmpty {
-            // Seed demo plan into the manager so Start workout picks it up.
+        } else if isDemoModeActive, exercises.isEmpty {
+            // Seed demo plan into the manager so Start workout picks it up in explicit demo mode.
             exercises = Self.demoPullDay
             workoutType = .pull
             sessionName = "Pull Day"
             persistExercises()
-        }
-
-        // Seed demo history once so Log/Targets have data
-        if demoModeOverride ?? demoModeEnabled {
-            seedLightDemoIfNeeded()
+        } else if let plan = todayPlan, plan.isRest {
+            exercises = []
+            workoutType = nil
+            sessionName = "Rest day"
+        } else if exercises.isEmpty {
+            let equipment = gymProfiles.active.equipment
+            let fallbackType = workoutType ?? .fullBody
+            let compatible = compatibleExercises(for: fallbackType, equipment: equipment)
+            exercises = compatible
+            workoutType = compatible.isEmpty ? nil : fallbackType
+            sessionName = compatible.isEmpty ? "Today's session" : "\(fallbackType.rawValue) Day"
         }
     }
 
@@ -139,21 +149,38 @@ extension WorkoutHomeView {
     }
 
     func cycleSession() {
-        let cycle: [WorkoutType] = [.pull, .push, .legs, .upper]
-        let next: WorkoutType
+        let cycle: [WorkoutType] = [.pull, .push, .legs, .upper, .lower, .fullBody]
+        let startIndex: Int
         if let current = workoutType, let idx = cycle.firstIndex(of: current) {
-            next = cycle[(idx + 1) % cycle.count]
+            startIndex = (idx + 1) % cycle.count
         } else {
-            next = .pull
+            startIndex = 0
         }
-        workoutType = next
-        sessionName = "\(next.rawValue) Day"
-        exercises = planManager?.exercises(for: next) ?? Self.demoFor(next)
-        persistExercises()
+
+        if isDemoModeActive {
+            let next = cycle[startIndex]
+            workoutType = next
+            sessionName = "\(next.rawValue) Day"
+            exercises = planManager?.exercises(for: next) ?? Self.demoFor(next)
+            persistExercises()
+            return
+        }
+
+        let availableEquipment = gymProfiles.active.equipment
+        for offset in 0..<cycle.count {
+            let candidate = cycle[(startIndex + offset) % cycle.count]
+            let compatible = compatibleExercises(for: candidate, equipment: availableEquipment)
+            guard !compatible.isEmpty else { continue }
+            workoutType = candidate
+            sessionName = "\(candidate.rawValue) Day"
+            exercises = compatible
+            persistExercises()
+            return
+        }
     }
 
     func repeatLast() {
-        let history = betterFit.getWorkoutHistory().sorted { $0.date > $1.date }
+        let history = recordedWorkoutHistory.sorted { $0.date > $1.date }
         guard let last = history.first else { return }
         sessionName = last.name
         workoutType = workoutTypeMatching(last.name)
@@ -167,32 +194,6 @@ extension WorkoutHomeView {
         exercises = Array(exercises.prefix(5))
         let trimmedMinutes = min(planManager?.configuredDurationMinutes ?? 30, 30)
         persistExercises(targetDurationMinutes: trimmedMinutes)
-    }
-
-    func seedLightDemoIfNeeded() {
-        // Only seed if history is empty — avoid fighting real data
-        guard betterFit.getWorkoutHistory().isEmpty else { return }
-        let demo = Workout(
-            name: "Push A",
-            exercises: [
-                WorkoutExercise(
-                    exercise: Exercise(
-                        name: "Bench press",
-                        equipmentRequired: .barbell,
-                        muscleGroups: [.chest, .triceps]
-                    ),
-                    sets: [
-                        ExerciseSet(reps: 8, weight: 60, isCompleted: true),
-                        ExerciseSet(reps: 8, weight: 60, isCompleted: true),
-                        ExerciseSet(reps: 6, weight: 65, isCompleted: true),
-                    ]
-                )
-            ],
-            date: Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date(),
-            duration: 48 * 60,
-            isCompleted: true
-        )
-        betterFit.completeWorkout(demo)
     }
 
     // MARK: - Demo data
