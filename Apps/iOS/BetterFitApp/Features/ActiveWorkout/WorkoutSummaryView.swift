@@ -90,9 +90,33 @@ struct WorkoutSummaryView: View {
             }
             .buttonStyle(.plain)
             Spacer()
+            ShareLink(item: shareSummaryText) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Share workout summary")
+            .accessibilityIdentifier("workout-summary-share")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+    }
+
+    private var shareSummaryText: String {
+        var lines = [
+            "BetterFit · \(data.name)",
+            "\(durationLabel) · \(volumeShort(data.volume)) \(weightUnit.rawValue) · \(data.sets) sets"
+        ]
+        let prCount = data.exercises.filter(\.isPR).count
+        if prCount > 0 {
+            lines.append("New Personal Records: \(prCount)")
+        }
+        for ex in data.exercises where ex.setsDone > 0 {
+            let prTag = ex.isPR ? " [PR]" : ""
+            lines.append("• \(ex.name): \(ex.setsDone) sets (best \(ex.best))\(prTag)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Slab

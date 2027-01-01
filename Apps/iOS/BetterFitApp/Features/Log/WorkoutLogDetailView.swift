@@ -50,6 +50,29 @@ struct WorkoutLogDetailView: View {
         .navigationTitle("Workout")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("workout-log-detail")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: shareSummaryText) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share workout")
+                .accessibilityIdentifier("workout-detail-share")
+            }
+        }
+    }
+
+    private var shareSummaryText: String {
+        let duration = WorkoutLogFormatting.sessionDuration(workout.validDuration) ?? "—"
+        let volume = WorkoutLogFormatting.compactVolume(kilograms: completedVolumeKg, unit: weightUnit) ?? "0"
+        var lines = [
+            "BetterFit · \(workout.name) (\(dateLabel))",
+            "\(duration) · \(volume) \(weightUnit.rawValue) · \(completedSetCount) sets"
+        ]
+        for exercise in completedExercises {
+            let best = WorkoutLogFormatting.bestSetLabel(for: exercise, unit: weightUnit) ?? ""
+            lines.append("• \(exercise.exercise.name): \(exercise.completedSetCount) sets \(best)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Header Slab
