@@ -167,8 +167,9 @@ struct RecoveryView: View {
                 Text("\(item.percent)%")
                     .font(BFTypography.subheadlineEmphasis)
                     .monospacedDigit()
+                    .lineLimit(1)
                     .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    .frame(width: 42, alignment: .trailing)
+                    .frame(minWidth: 48, alignment: .trailing)
             }
 
             BFBar(progress: Double(item.percent) / 100.0, color: item.status.bfColor(for: colorScheme))
