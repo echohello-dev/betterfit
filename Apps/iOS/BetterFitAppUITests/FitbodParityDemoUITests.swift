@@ -94,6 +94,42 @@ final class FitbodParityDemoUITests: XCTestCase {
         attachScreenshot("08-strength-score-trends")
     }
 
+    func testGymPresetsAndAppleSignInCaptureDemo() throws {
+        app.terminate()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE", "UI_TESTING_SIGNIN"]
+        app.launch()
+
+        // 6. Multi-Gym Presets & Available Weights
+        let gymButton = app.buttons["plan-gym"]
+        XCTAssertTrue(gymButton.waitForExistence(timeout: 10), "Gym button should appear on Plan")
+        gymButton.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["gym-weights-section"].waitForExistence(timeout: 5)
+                || app.buttons["gym-preset-homeGym"].waitForExistence(timeout: 5),
+            "Gym settings with presets should open"
+        )
+        attachScreenshot("09-gym-presets-weights")
+        if app.buttons["Done"].exists {
+            app.buttons["Done"].tap()
+        }
+
+        // 7. Profile -> Sign in with Apple / Google / Email / Guest sheet
+        let profile = app.buttons["Profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        profile.tap()
+        let signInPrompt = app.buttons["Sign in to sync"]
+        for _ in 0..<5 where !(signInPrompt.exists && signInPrompt.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(signInPrompt.waitForExistence(timeout: 5))
+        signInPrompt.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["signin-apple-button"].waitForExistence(timeout: 5),
+            "Sign in with Apple button should be visible"
+        )
+        attachScreenshot("10-apple-sign-in")
+    }
+
     // MARK: - Helpers
 
     private func attachScreenshot(_ name: String) {
