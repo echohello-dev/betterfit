@@ -1,6 +1,85 @@
 import XCTest
 
 final class WorkoutCompletionUITests: XCTestCase {
+    func testOversizedKilogramInputPreservesLastValidWeight() throws {
+        try assertOversizedWeightIsRejected(unit: "kg")
+    }
+
+    func testOversizedPoundInputPreservesLastValidWeight() throws {
+        try assertOversizedWeightIsRejected(unit: "lbs")
+    }
+
+    private func assertOversizedWeightIsRejected(unit: String) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE", "-betterfit.settings.weightUnit", unit]
+        app.launch()
+        defer { app.terminate() }
+
+        startLegsWorkout(in: app)
+        let load = app.textFields["session-set-load-0"]
+        app.scrollInWorkout(to: load)
+        XCTAssertTrue(app.staticTexts[unit].firstMatch.exists)
+        let original = try XCTUnwrap(load.value as? String)
+
+        // The first value exceeds Int.max directly. The second fits in kg
+        // but exceeds the display range after conversion to pounds.
+        let boundary = unit == "kg" ? "5000000000000000000" : "9223372036854775808"
+        for input in ["9999999999999999999", boundary] {
+            load.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            load.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + input)
+            app.buttons["Insights"].tap()
+            app.buttons["Back to plan"].tap()
+            let resume = app.buttons["Resume workout"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 5))
+            resume.tap()
+            app.scrollInWorkout(to: load)
+            XCTAssertEqual(load.value as? String, original)
+        }
+    }
+
+    func testInvalidSetInputPreservesValuesAcrossMinimisingWorkout() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
+        app.launch()
+        defer { app.terminate() }
+
+        startLegsWorkout(in: app)
+        let load = app.textFields["session-set-load-0"]
+        let reps = app.textFields["session-set-reps-0"]
+        app.scrollInWorkout(to: load)
+        let originalLoad = try XCTUnwrap(load.value as? String)
+        let originalReps = try XCTUnwrap(reps.value as? String)
+
+        func replace(_ field: XCUIElement, with text: String) throws {
+            let previous = try XCTUnwrap(field.value as? String)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + text)
+        }
+
+        func minimiseAndResume() {
+            app.buttons["Insights"].tap()
+            app.buttons["Back to plan"].tap()
+            let resume = app.buttons["Resume workout"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 5))
+            resume.tap()
+            app.scrollInWorkout(to: load)
+        }
+
+        try replace(load, with: "-20")
+        try replace(reps, with: "2.5")
+        minimiseAndResume()
+        XCTAssertEqual(load.value as? String, originalLoad)
+        XCTAssertEqual(reps.value as? String, originalReps)
+
+        try replace(load, with: "22.5")
+        try replace(reps, with: "13")
+        minimiseAndResume()
+        XCTAssertEqual(load.value as? String, "22.5")
+        XCTAssertEqual(reps.value as? String, "13")
+    }
+
     func testInsightsAndElapsedTimeSurviveMinimisingWorkout() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

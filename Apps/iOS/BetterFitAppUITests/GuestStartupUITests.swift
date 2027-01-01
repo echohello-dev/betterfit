@@ -16,12 +16,19 @@ final class GuestStartupUITests: XCTestCase {
         let start = app.buttons["Get started"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
+
+        XCTAssertTrue(app.staticTexts["What are you training for?"].waitForExistence(timeout: 5))
+        app.buttons["onboarding-next-button"].tap()
+
         XCTAssertTrue(app.staticTexts["Make a training plan"].waitForExistence(timeout: 5))
         app.buttons["Set up my gym"].tap()
-        XCTAssertTrue(app.staticTexts["Set up your gym"].waitForExistence(timeout: 5))
 
+        XCTAssertTrue(app.staticTexts["Set up your gym"].waitForExistence(timeout: 5))
         app.buttons["Bodyweight only"].tap()
         XCTAssertEqual(app.buttons["gym-equipment-barbell"].value as? String, "Not available")
+        app.buttons["Preview my plan"].tap()
+
+        XCTAssertTrue(app.staticTexts["Your plan is ready"].waitForExistence(timeout: 5))
         app.buttons["View my plan"].tap()
 
         let tabs = app.tabBars.firstMatch
