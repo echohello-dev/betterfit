@@ -144,6 +144,7 @@ struct RecoveryView: View {
             showOverride = true
         } label: {
             recoveryRowContent(item)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("recovery-row-\(item.region.rawValue)")

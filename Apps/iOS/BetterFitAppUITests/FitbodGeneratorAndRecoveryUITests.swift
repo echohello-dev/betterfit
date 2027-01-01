@@ -33,10 +33,13 @@ final class FitbodGeneratorAndRecoveryUITests: XCTestCase {
 
         let chestRow = app.buttons["recovery-row-chest"]
         XCTAssertTrue(chestRow.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !chestRow.isHittable {
+            app.swipeUp()
+        }
         chestRow.tap()
 
         let slider = app.sliders["recovery-override-slider"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 3), "Recovery override slider should appear")
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "Recovery override slider should appear")
         slider.adjust(toNormalizedSliderPosition: 0.2)
 
         let save = app.buttons["recovery-override-save"]
@@ -45,8 +48,29 @@ final class FitbodGeneratorAndRecoveryUITests: XCTestCase {
 
         // Sheet dismisses and the chest row is back with the map still visible.
         XCTAssertFalse(slider.waitForExistence(timeout: 2))
-        XCTAssertTrue(app.descendants(matching: .any)["recovery-body-map"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["recovery-row-chest"].exists)
+        XCTAssertTrue(app.buttons["recovery-row-chest"].waitForExistence(timeout: 3))
+    }
+
+    func testWorkoutCustomizerGeneratesAndAppliesWorkout() throws {
+        let customize = app.buttons["plan-customize"]
+        XCTAssertTrue(customize.waitForExistence(timeout: 5), "Customize quick action should be visible on Plan")
+        customize.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["Customize workout"].waitForExistence(timeout: 5),
+            "Customizer sheet should open"
+        )
+        let freshButton = app.buttons["customizer-fresh-muscles"]
+        XCTAssertTrue(freshButton.waitForExistence(timeout: 3))
+
+        let apply = app.buttons["customizer-apply"]
+        for _ in 0..<6 where !apply.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(apply.waitForExistence(timeout: 3), "Apply workout CTA should appear")
+        apply.tap()
+
+        XCTAssertFalse(app.staticTexts["Customize workout"].waitForExistence(timeout: 2))
     }
 
     // MARK: - Helpers

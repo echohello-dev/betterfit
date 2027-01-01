@@ -48,24 +48,19 @@ final class StrengthTrendsUITests: XCTestCase {
         try openTrends()
 
         let strengthScore = element("trends-strength-score")
-        scrollUntilHittable(strengthScore)
+        XCTAssertTrue(strengthScore.waitForExistence(timeout: 5), "Strength score card should appear")
 
-        let readout = element("strength-score-value")
-        let empty = element("strength-score-empty")
+        let readout = app.staticTexts["strength-score-value"]
+        let emptyHeading = app.staticTexts["No strength score yet"]
         XCTAssertTrue(
-            readout.exists || empty.exists,
+            readout.exists || emptyHeading.exists,
             "The card must show a real score or say that no sets are logged"
         )
 
         if readout.exists {
             XCTAssertTrue(
-                element("strength-score-delta").exists,
+                app.staticTexts["strength-score-delta"].exists,
                 "A scored card reports its weekly change"
-            )
-        } else {
-            XCTAssertTrue(
-                app.staticTexts["No strength score yet"].exists,
-                "The empty state names itself"
             )
         }
     }
@@ -75,8 +70,13 @@ final class StrengthTrendsUITests: XCTestCase {
     func testExercisePickerSwitchesTheChartedLift() throws {
         try openTrends()
 
-        let picker = element("trends-exercise-picker")
-        scrollUntilHittable(picker)
+        XCTAssertTrue(element("trends-view").waitForExistence(timeout: 5))
+        if app.staticTexts["No strength score yet"].exists {
+            throw XCTSkip("No weighted sets are logged in this build, so the picker is hidden.")
+        }
+
+        let picker = app.buttons["trends-exercise-picker"]
+        scrollUntilHittable(picker, maxSwipes: 3)
         guard picker.exists else {
             throw XCTSkip("No weighted sets are logged in this build, so the picker is hidden.")
         }

@@ -51,6 +51,7 @@ struct StrengthScoreCard: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
     }
 
     private var hasData: Bool {
@@ -175,6 +176,7 @@ struct StrengthScoreCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("strength-score-empty")
     }
 }
