@@ -127,6 +127,16 @@ struct RecoveryRecommendationTests {
         #expect(recommend(betterFit, catalogue: [squat]) == nil)
     }
 
+    @Test func unloggedExercisesDoNotCountAsRecentlyTrained() throws {
+        let betterFit = try makeBetterFit()
+        betterFit.completeWorkout(Workout(
+            name: "Untouched", exercises: [WorkoutExercise(exercise: curl, sets: [ExerciseSet(reps: 8)])],
+            date: date, isCompleted: true
+        ), saveToHealthKit: false)
+
+        #expect(recommend(betterFit, catalogue: [squat])?.exercises.map(\.exercise) == [extensionExercise])
+    }
+
     // MARK: - Imported Training Duration
 
     @Test func comparesExportedDurationAcrossDaylightSavingAndUsesRequestedRecovery() throws {
@@ -223,8 +233,12 @@ struct RecoveryRecommendationTests {
 
     private func record(_ exercise: Exercise, at date: Date, in betterFit: BetterFit) {
         betterFit.completeWorkout(Workout(
-            name: "Completed", exercises: [WorkoutExercise(exercise: exercise)], date: date, isCompleted: true
+            name: "Completed", exercises: [logged(exercise)], date: date, isCompleted: true
         ), saveToHealthKit: false)
+    }
+
+    private func logged(_ exercise: Exercise) -> WorkoutExercise {
+        WorkoutExercise(exercise: exercise, sets: [ExerciseSet(reps: 8, isCompleted: true)])
     }
 
     private func makeBetterFit(template: WorkoutTemplate? = nil) throws -> BetterFit {

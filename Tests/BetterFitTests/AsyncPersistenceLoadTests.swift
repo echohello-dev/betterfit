@@ -534,3 +534,88 @@ struct AsyncPersistenceLoadTests {
         func clearAllData() async throws {}
     }
 }
+
+// MARK: - Training credit
+
+extension AsyncPersistenceLoadTests {
+    @Test func emptyTrackedFinishCreatesNoPendingCreditDuringOutage() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: false, hasProfile: false)
+        store.progressRoot = root
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.saved.continuation.finish()
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+        let app = try await launch(store)
+        let quick = Workout(name: "Quick workout", duration: 95, isCompleted: true, tracksSets: true)
+        app.completeWorkout(quick, saveToHealthKit: false)
+        let uploaded = await store.saved.stream.first { $0 == quick.id }
+        try #require(uploaded != nil)
+        let finished = await store.writes.stream.first { $0.0 == "recovery" }
+        try #require(finished != nil)
+        let file = try #require(store.progressFile)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(app.socialManager.getCurrentStreak() == 0)
+
+        store.reconnect()
+        let restored = try await launch(store)
+        let history = restored.getWorkoutHistory()
+        #expect(history.map(\.id) == [quick.id])
+        #expect(WeeklyTargetsSummary(workouts: history).workoutsDone == 0)
+        #expect(restored.socialManager.getUserProfile().totalWorkouts == 40)
+        #expect(restored.socialManager.getCurrentStreak() == 2)
+        #expect(restored.socialManager.getLongestStreak() == 20)
+    }
+
+    @Test(arguments: [true, false])
+    func sameIDReplacementCreditsOnlyTheFirstLoggedFinish(rejectFirstEdit: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        var app = try await launch(store)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            store.writes.continuation.finish()
+        }
+        defer { timeout.cancel() }
+        var workout = remoteWorkout()
+        workout.exercises[0].sets[0].isCompleted = false
+        let stale = workout
+        let unlogged = try await finish(workout, app: app, store: store)
+        #expect(unlogged.isEmpty)
+        #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .recovered)
+        workout.exercises[0].sets[0].isCompleted = true
+        if rejectFirstEdit {
+            store.failure = "rejected"
+            let rejected = try await finish(workout, app: app, store: store)
+            #expect(rejected.isEmpty)
+            store.failure = nil
+            app = try await launch(store)
+            // An older remote row with this ID still has zero logged sets.
+            #expect(store.progressWrites == 0)
+            #expect(store.profile.totalWorkouts == 40)
+        }
+        for attempt in 1...2 {
+            if attempt == 2 {
+                app.completeWorkout(stale, saveToHealthKit: false)
+                #expect(app.getWorkoutHistory().first?.completedSetCount == 1)
+                #expect(!workout.completionAction(in: app.getWorkoutHistory()).writesHealthKit)
+            }
+            let rows = try await finish(workout, app: app, store: store)
+            #expect(rows == (attempt == 1 ? ["profile", "streak"] : []))
+            #expect(app.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)
+            #expect(store.profile.totalWorkouts == 41)
+            #expect(store.streak.currentStreak == 3)
+        }
+        let restored = try await launch(store)
+        let history = restored.getWorkoutHistory()
+        #expect(history.map(\.id) == [workout.id])
+        #expect(WeeklyTargetsSummary(workouts: history).workoutsDone == 1)
+        #expect(restored.socialManager.getUserProfile().totalWorkouts == 41)
+        #expect(store.progressWrites == 2)
+    }
+}

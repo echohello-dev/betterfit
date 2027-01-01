@@ -11,11 +11,11 @@ struct WorkoutHistorySummaryTests {
         let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: today))
         let twoDaysAgo = try #require(calendar.date(byAdding: .day, value: -2, to: today))
         let workouts = [
-            Workout(name: "Push", date: now),
-            Workout(name: "Pull", date: yesterday.addingTimeInterval(3600)),
-            Workout(name: "Legs", date: yesterday),
-            Workout(name: "Full body", date: twoDaysAgo),
-            Workout(name: "Later", date: now.addingTimeInterval(3600))
+            session("Push", date: now),
+            session("Pull", date: yesterday.addingTimeInterval(3600)),
+            session("Legs", date: yesterday),
+            session("Full body", date: twoDaysAgo),
+            session("Later", date: now.addingTimeInterval(3600))
         ]
 
         let summary = WorkoutHistorySummary(workouts: workouts, now: now, calendar: calendar)
@@ -32,12 +32,26 @@ struct WorkoutHistorySummaryTests {
         let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: today))
         let twoDaysAgo = try #require(calendar.date(byAdding: .day, value: -2, to: today))
         let workouts = [
-            Workout(name: "Pull", date: yesterday),
-            Workout(name: "Legs", date: twoDaysAgo)
+            session("Pull", date: yesterday),
+            session("Legs", date: twoDaysAgo)
         ]
         let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
 
         #expect(WorkoutHistorySummary(workouts: workouts, now: now, calendar: calendar).streak == 2)
         #expect(WorkoutHistorySummary(workouts: workouts, now: tomorrow, calendar: calendar).streak == 0)
+    }
+
+    private func session(_ name: String, date: Date) -> Workout {
+        Workout(
+            name: name,
+            exercises: [
+                WorkoutExercise(
+                    exercise: Exercise(
+                        name: "Squat", equipmentRequired: .barbell, muscleGroups: [.quads]),
+                    sets: [ExerciseSet(reps: 5, isCompleted: true)]
+                )
+            ],
+            date: date
+        )
     }
 }
