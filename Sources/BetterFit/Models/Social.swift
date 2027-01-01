@@ -91,8 +91,12 @@ public struct Streak: Codable, Equatable {
             return
         }
         
+        // A delayed upload still counts toward the profile total, but cannot rewind the streak.
+        guard date > lastDate else { return }
         let calendar = Calendar.current
-        let daysDifference = calendar.dateComponents([.day], from: lastDate, to: date).day ?? 0
+        let daysDifference = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: lastDate), to: calendar.startOfDay(for: date)
+        ).day ?? 0
         
         if daysDifference == 1 {
             // Consecutive day

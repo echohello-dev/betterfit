@@ -4,7 +4,9 @@ import Supabase
 
 /// Supabase persistence service using PostgreSQL
 /// Used for authenticated users (cloud sync)
-public final class SupabasePersistenceService: PersistenceProtocol {
+public final class SupabasePersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+    let progressAccountID: UUID?
+    let progressRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     private let client: SupabaseClient
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -24,13 +26,16 @@ public final class SupabasePersistenceService: PersistenceProtocol {
 
     public init(supabaseClient: SupabaseClient) {
         self.client = supabaseClient
+        progressAccountID = supabaseClient.auth.currentUser?.id
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = PostgrestClient.Configuration.jsonDecoder.dateDecodingStrategy
     }
 
     // MARK: - Helpers
 
     /// Gets the current authenticated user's ID
     private func getCurrentUserId() async throws -> UUID {
-        guard let user = client.auth.currentUser else {
+        guard let user = client.auth.currentUser, user.id == progressAccountID else {
             throw PersistenceError.notAuthenticated
         }
         return user.id
@@ -92,15 +97,14 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     }
 
     public func getWorkouts() async throws -> [Workout] {
-        let response: [Workout] =
-            try await client
+        let data = try await client
             .from(Tables.workouts)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .order("date", ascending: false)
             .execute()
-            .value
-
-        return response
+            .data
+        return try decoder.decode([Workout].self, from: data)
     }
 
     public func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
@@ -290,6 +294,36 @@ public final class SupabasePersistenceService: PersistenceProtocol {
         }
     }
 
+    func creditWorkouts(_ ids: Set<UUID>, pending: Set<UUID>, profile: UserProfile) async throws -> Int {
+        struct Credit: Encodable, Sendable {
+            let user: UUID
+            let workouts: [UUID]
+            let pending: [UUID]
+            let profileID: UUID
+            let username: String
+            let current: Int
+            let longest: Int
+
+            enum CodingKeys: String, CodingKey {
+                case user = "p_user_id"
+                case workouts = "p_workout_ids"
+                case pending = "p_pending_ids"
+                case profileID = "p_profile_id"
+                case username = "p_username"
+                case current = "p_current_streak"
+                case longest = "p_longest_streak"
+            }
+        }
+
+        let credit = Credit(
+            user: try await getCurrentUserId(), workouts: Array(ids), pending: Array(pending),
+            profileID: profile.id,
+            username: profile.username == "User" ? "User-\(profile.id)" : profile.username,
+            current: profile.currentStreak, longest: profile.longestStreak
+        )
+        return try await client.rpc("credit_workouts", params: credit).execute().value
+    }
+
     public func saveUserProfile(_ profile: UserProfile) async throws {
         let userId = try await getCurrentUserId()
         let record = ProfileRecord(
@@ -308,15 +342,14 @@ public final class SupabasePersistenceService: PersistenceProtocol {
     }
 
     public func getUserProfile() async throws -> UserProfile? {
-        let response: [UserProfile] =
-            try await client
+        let data = try await client
             .from(Tables.userProfiles)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .limit(1)
             .execute()
-            .value
-
-        return response.first
+            .data
+        return try decoder.decode([UserProfile].self, from: data).first
     }
 
     // MARK: - Body Map Recovery
@@ -417,6 +450,7 @@ extension SupabasePersistenceService {
             try await client
             .from(Tables.streaks)
             .select()
+            .eq("user_id", value: try await getCurrentUserId().uuidString)
             .limit(1)
             .execute()
             .value

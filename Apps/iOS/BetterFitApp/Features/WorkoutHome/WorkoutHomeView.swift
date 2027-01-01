@@ -85,7 +85,10 @@ struct WorkoutHomeView: View {
     }
 
     var plannedMinutes: Int {
-        max(20, exercises.count * 6)
+        if let targetDuration = todayPlan?.targetDurationMinutes {
+            return targetDuration
+        }
+        return max(20, exercises.count * 6)
     }
 
     var muscleCount: Int {
