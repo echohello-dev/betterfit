@@ -45,7 +45,13 @@ file_size_limit = "50MiB"
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# The betterfit:// URLs return OAuth, email confirmation and password reset links to the app.
+# Hosted projects need the same entries under Authentication > URL Configuration.
+additional_redirect_urls = [
+  "https://127.0.0.1:3000",
+  "betterfit://auth/callback",
+  "betterfit://auth/reset"
+]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
@@ -56,9 +62,11 @@ enable_signup = true
 double_confirm_changes = true
 enable_confirmations = false
 
-# Apple OAuth configuration (for Sign in with Apple)
-# Uncomment and add credentials when needed
-# [auth.external.apple]
-# enabled = true
-# client_id = "your.bundle.id"
-# secret = "your-apple-secret"
+# Sign in with Apple.
+# - Native iOS sign-in exchanges an identity token, so client_id must include the app's bundle ID.
+# - The secret (a JWT signed with your Apple .p8 key) is only needed for the web OAuth flow.
+#   Export SUPABASE_AUTH_EXTERNAL_APPLE_SECRET before starting Supabase; never commit it.
+[auth.external.apple]
+enabled = true
+client_id = "dev.echohello.BetterFit"
+secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"

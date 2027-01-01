@@ -9,6 +9,9 @@ struct BetterFitApp: App {
     @State private var betterFitScope: TrainingSetupScope?
     @State private var showSignIn = false
     @State private var showConfigWarning = true
+    @State private var showNewPassword = false
+    @State private var newPassword = ""
+    @State private var accountNotice: String?
 
     @AppStorage(AppTheme.storageKey) private var storedTheme: String = AppTheme.defaultTheme
         .rawValue
@@ -22,6 +25,7 @@ struct BetterFitApp: App {
     private let gymStore: GymProfileStore
     private let isDemoMode: Bool
     private let authRedirectURL = URL(string: "betterfit://auth/callback")!
+    private let passwordResetURL = URL(string: "betterfit://auth/reset")!
 
     init() {
         // Check for UI testing and demo mode
@@ -47,7 +51,8 @@ struct BetterFitApp: App {
         _authService = StateObject(
             wrappedValue: AuthService(
                 supabaseURL: url,
-                supabaseAnonKey: key
+                supabaseAnonKey: key,
+                userDefaults: setupDefaults
             ))
     }
 
@@ -73,7 +78,7 @@ struct BetterFitApp: App {
                             theme: theme,
                             isGuest: authService.isGuest,
                             user: authService.user,
-                            onShowSignIn: { if !isDemoMode { showSignIn = true } },
+                            onShowSignIn: { if !isDemoMode || allowsTestSignIn { presentSignIn() } },
                             onLogout: isDemoMode ? nil : signOut,
                             trainingSetup: isDemoMode && testOnboardingID == nil
                                 ? nil
@@ -83,6 +88,7 @@ struct BetterFitApp: App {
                             showGuestBanner: $showConfigWarning
                         )
                         .id(ObjectIdentifier(betterFit))
+                        .environment(\.accountContext, accountContext)
                     }
                 } else {
                     ProgressView()
@@ -96,8 +102,9 @@ struct BetterFitApp: App {
             .sheet(isPresented: $showSignIn) {
                 SignInView(
                     theme: theme,
-                    onSignIn: { idToken, nonce in
-                        try await authService.signInWithApple(idToken: idToken, nonce: nonce)
+                    onSignIn: { idToken, nonce, fullName, appleUserID in
+                        try await authService.signInWithApple(
+                            idToken: idToken, nonce: nonce, fullName: fullName, appleUserID: appleUserID)
                     },
                     onEmailSignIn: { email, password in
                         try await authService.signInWithEmail(email: email, password: password)
@@ -106,7 +113,14 @@ struct BetterFitApp: App {
                         try await authService.signInWithGoogle(redirectTo: authRedirectURL)
                     },
                     onGuestMode: { showSignIn = false },
-                    onDismiss: { showSignIn = false }
+                    onDismiss: { showSignIn = false },
+                    onEmailSignUp: { email, password in
+                        try await authService.signUpWithEmail(email: email, password: password)
+                    },
+                    onResetPassword: { email in
+                        try await authService.resetPassword(email: email, redirectTo: passwordResetURL)
+                    },
+                    isSupabaseConfigured: config.isSupabaseConfigured
                 )
                 .presentationDragIndicator(.visible)
             }
@@ -125,19 +139,29 @@ struct BetterFitApp: App {
             }
             .onOpenURL { url in
                 guard url.scheme == authRedirectURL.scheme else { return }
-                Task {
-                    do {
-                        try await authService.handleOAuthCallback(url: url)
-                    } catch {
-                        print("Failed to handle OAuth callback: \(error)")
-                    }
-                }
+                Task { await handleAuthCallback(url) }
+            }
+            .alert("Set a new password", isPresented: $showNewPassword) {
+                SecureField("New password", text: $newPassword)
+                Button("Cancel", role: .cancel) { newPassword = "" }
+                Button("Save") { saveNewPassword() }
+            } message: {
+                Text("At least \(EmailAuthValidator.minimumPasswordLength) characters.")
+            }
+            .alert(
+                "Account",
+                isPresented: Binding(get: { accountNotice != nil }, set: { if !$0 { accountNotice = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(accountNotice ?? "")
             }
             .onChange(of: authService.user?.id) { _, accountID in
                 guard config.isSupabaseConfigured, !isDemoMode else { return }
                 if accountID != nil {
                     showSignIn = false
                     initializeBetterFitWithSupabasePersistence()
+                    Task { await authService.checkAppleCredentialState() }
                 } else {
                     initializeBetterFitWithLocalPersistence()
                 }
@@ -214,6 +238,86 @@ struct BetterFitApp: App {
     private func signOut() {
         Task {
             try? await authService.signOut()
+        }
+    }
+}
+
+// MARK: - Account Lifecycle
+
+private extension BetterFitApp {
+    var allowsTestSignIn: Bool {
+        ProcessInfo.processInfo.arguments.contains("UI_TESTING_SIGNIN")
+    }
+
+    var accountContext: AccountContext {
+        #if DEBUG
+        // UI tests cannot sign in, so they exercise the account controls with a stand-in.
+        if ProcessInfo.processInfo.arguments.contains("UI_TESTING_ACCOUNT") {
+            return AccountContext(
+                methodLabel: "Email", email: "ui-test@example.com", deleteAccount: {})
+        }
+        #endif
+        var context = AccountContext(
+            methodLabel: authService.authProviderLabel,
+            email: authService.user?.email,
+            displayName: authService.displayName
+        )
+        if authService.isAuthenticated {
+            context.deleteAccount = { try await deleteAccount() }
+        }
+        return context
+    }
+
+    /// The sign-in sheet belongs to the app root, which can't present while a screen
+    /// such as Profile has its own sheet open. Close that one first.
+    @MainActor
+    func presentSignIn() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard let root = scene?.keyWindow?.rootViewController, root.presentedViewController != nil else {
+            showSignIn = true
+            return
+        }
+        root.dismiss(animated: true) { showSignIn = true }
+    }
+
+    @MainActor
+    func deleteAccount() async throws {
+        let result = try await authService.deleteAccount()
+        let notice = result == .deleted
+            ? "Your account was deleted."
+            : "Your account could not be deleted on the server. You were signed out and this "
+                + "device's account data was removed. Contact support to finish deleting it."
+        Task {
+            // Let the dismissed sheets finish before presenting.
+            try? await Task.sleep(for: .seconds(1))
+            accountNotice = notice
+        }
+    }
+
+    @MainActor
+    func handleAuthCallback(_ url: URL) async {
+        do {
+            try await authService.handleOAuthCallback(url: url)
+            guard url.path == passwordResetURL.path else { return }
+            showSignIn = false
+            try? await Task.sleep(for: .seconds(1))
+            showNewPassword = true
+        } catch {
+            accountNotice = "Couldn't complete sign in: \(error.localizedDescription)"
+        }
+    }
+
+    func saveNewPassword() {
+        let password = newPassword
+        newPassword = ""
+        Task {
+            do {
+                try await authService.updatePassword(password)
+                accountNotice = "Your password was updated."
+            } catch {
+                accountNotice = "Password not updated: \(error.localizedDescription) "
+                    + "Request a new reset link to try again."
+            }
         }
     }
 }
