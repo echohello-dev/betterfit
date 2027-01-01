@@ -5,6 +5,8 @@ import SwiftUI
 struct BetterFitApp: App {
     @StateObject private var authService: AuthService
     @State private var betterFit: BetterFit?
+    @State private var needsAccountSetup = false
+    @State private var betterFitScope: TrainingSetupScope?
     @State private var showSignIn = false
     @State private var showConfigWarning = true
 
@@ -27,8 +29,9 @@ struct BetterFitApp: App {
         let testOnboardingID = args.contains("UI_TESTING")
             ? ProcessInfo.processInfo.environment["BETTERFIT_UI_TEST_ONBOARDING_ID"] : nil
         self.testOnboardingID = testOnboardingID
-        let setupDefaults = testOnboardingID.flatMap { UserDefaults(suiteName: "BetterFit.onboarding.\($0)") }
-            ?? .standard
+        let suiteName = testOnboardingID.map { "BetterFit.onboarding.\($0)" }
+            ?? (args.contains("DEMO_MODE") ? "BetterFit.demo" : nil)
+        let setupDefaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         self.setupDefaults = setupDefaults
         self.gymStore = GymProfileStore(defaults: setupDefaults)
         _hasCompletedOnboarding = AppStorage(wrappedValue: false, "hasCompletedOnboarding", store: setupDefaults)
@@ -55,7 +58,7 @@ struct BetterFitApp: App {
 
             Group {
                 if let betterFit {
-                    if (!isDemoMode || testOnboardingID != nil) && !hasCompletedOnboarding {
+                    if (!isDemoMode || testOnboardingID != nil) && (!hasCompletedOnboarding || needsAccountSetup) {
                         OnboardingView(
                             gym: gymStore.load().active,
                             unit: WeightUnitSetting(rawValue: setupDefaults.string(forKey: WeightUnitSetting.storageKey) ?? ""),
@@ -63,6 +66,7 @@ struct BetterFitApp: App {
                                 ? { showSignIn = true } : nil,
                             onFinish: finishOnboarding
                         )
+                        .id(betterFitScope)
                     } else {
                         RootTabView(
                             betterFit: betterFit,
@@ -71,7 +75,9 @@ struct BetterFitApp: App {
                             user: authService.user,
                             onShowSignIn: { if !isDemoMode { showSignIn = true } },
                             onLogout: isDemoMode ? nil : signOut,
-                            trainingSetup: isDemoMode && testOnboardingID == nil ? nil : TrainingSetup.load(from: setupDefaults),
+                            trainingSetup: isDemoMode && testOnboardingID == nil
+                                ? nil
+                                : betterFitScope.flatMap { TrainingSetup.load(from: setupDefaults, scope: $0) },
                             gymStore: gymStore,
                             isSupabaseConfigured: config.isSupabaseConfigured,
                             showGuestBanner: $showConfigWarning
@@ -86,6 +92,7 @@ struct BetterFitApp: App {
             }
             .tint(theme.accent)
             .preferredColorScheme(appearance.resolvedColorScheme)
+            .defaultAppStorage(setupDefaults)
             .sheet(isPresented: $showSignIn) {
                 SignInView(
                     theme: theme,
@@ -126,13 +133,13 @@ struct BetterFitApp: App {
                     }
                 }
             }
-            .onChange(of: authService.isAuthenticated) { _, isAuthenticated in
-                guard isAuthenticated, config.isSupabaseConfigured else { return }
-                showSignIn = false
-                Task {
-                    await migrateGuestDataIfNeeded()
-                    guard authService.isAuthenticated else { return }
+            .onChange(of: authService.user?.id) { _, accountID in
+                guard config.isSupabaseConfigured, !isDemoMode else { return }
+                if accountID != nil {
+                    showSignIn = false
                     initializeBetterFitWithSupabasePersistence()
+                } else {
+                    initializeBetterFitWithLocalPersistence()
                 }
             }
         }
@@ -140,105 +147,73 @@ struct BetterFitApp: App {
 
     // MARK: - BetterFit Initialization
 
+    @MainActor
     private func initializeBetterFitWithLocalPersistence() {
-        let localPersistence = LocalPersistenceService()
-        initializeBetterFit(persistenceService: localPersistence)
+        let localPersistence = LocalPersistenceService(userDefaults: setupDefaults)
+        initializeBetterFit(persistenceService: localPersistence, scope: .guest)
     }
 
+    @MainActor
     private func initializeBetterFitWithSupabasePersistence() {
+        guard let accountID = authService.user?.id else { return }
         let supabasePersistence = authService.makePersistenceService()
-        initializeBetterFit(persistenceService: supabasePersistence)
+        initializeBetterFit(persistenceService: supabasePersistence, scope: .account(accountID))
     }
 
-    private func initializeBetterFit(persistenceService: PersistenceProtocol) {
+    @MainActor
+    private func initializeBetterFit(
+        persistenceService: PersistenceProtocol,
+        scope: TrainingSetupScope
+    ) {
         let instance = BetterFit(persistenceService: persistenceService)
         instance.equipmentSwapManager.setAvailableEquipment(gymStore.load().availableEquipment)
         betterFit = instance
-    }
-
-    // MARK: - Data Migration
-
-    private func migrateGuestDataIfNeeded() async {
-        guard authService.isAuthenticated else { return }
-
-        // Get guest data
-        let localPersistence = LocalPersistenceService()
-
-        do {
-            // Check if there's any guest data to migrate
-            let workouts = try await localPersistence.getWorkouts()
-            guard !workouts.isEmpty else { return }
-
-            // Migrate to Supabase
-            let supabasePersistence = authService.makePersistenceService()
-
-            // Migrate workouts
-            for workout in workouts {
-                try await supabasePersistence.saveWorkout(workout)
-            }
-
-            // Migrate templates
-            let templates = try await localPersistence.getTemplates()
-            for template in templates {
-                try await supabasePersistence.saveTemplate(template)
-            }
-
-            // Migrate plans
-            let plans = try await localPersistence.getPlans()
-            for plan in plans {
-                try await supabasePersistence.savePlan(plan)
-            }
-
-            // Migrate user profile
-            if let profile = try await localPersistence.getUserProfile() {
-                try await supabasePersistence.saveUserProfile(profile)
-            }
-
-            // Migrate body map recovery
-            if let recovery = try await localPersistence.getBodyMapRecovery() {
-                try await supabasePersistence.saveBodyMapRecovery(recovery)
-            }
-
-            // Migrate streak data
-            let streakData = try await localPersistence.getStreakData()
-            try await supabasePersistence.saveStreakData(
-                currentStreak: streakData.currentStreak,
-                longestStreak: streakData.longestStreak,
-                lastWorkoutDate: streakData.lastWorkoutDate
+        betterFitScope = scope
+        needsAccountSetup = scope.needsAccountSetup(in: setupDefaults)
+        Task { @MainActor in
+            await instance.restoreTrainingPlan(
+                from: setupDefaults,
+                scope: scope,
+                shouldApply: { betterFit === instance && betterFitScope == scope }
             )
-
-            // Don't clear guest data yet (keep as backup per ADR)
-            // try await localPersistence.clearAllData()
-
-            print("Successfully migrated guest data to Supabase")
-        } catch {
-            print("Failed to migrate guest data: \(error)")
         }
     }
 
     // MARK: - Onboarding and account
 
+    @MainActor
     private func finishOnboarding(setup: TrainingSetup, unit: WeightUnitSetting, gym: GymProfile?) {
+        guard let betterFit, let scope = betterFitScope else { return }
         var savedSetup = setup
         savedSetup.startDate = .now
-        savedSetup.save(to: setupDefaults)
+        savedSetup.preferences.planID = UUID()
+        savedSetup.save(to: setupDefaults, scope: scope)
         setupDefaults.set(unit.rawValue, forKey: WeightUnitSetting.storageKey)
         if let gym {
             var profiles = gymStore.load()
             let activeID = profiles.active.id
             profiles.rename(activeID, to: gym.name)
-            profiles.setEquipment(gym.equipment, for: activeID)
+            profiles.setEquipment(
+                TrainingSetupPreferences.sanitizedEquipment(gym.equipment),
+                for: activeID
+            )
             gymStore.save(profiles)
-            betterFit?.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
+            betterFit.equipmentSwapManager.setAvailableEquipment(profiles.availableEquipment)
         }
+        Task { @MainActor in
+            await betterFit.restoreTrainingPlan(
+                from: setupDefaults,
+                scope: scope,
+                shouldApply: { self.betterFit === betterFit && self.betterFitScope == scope }
+            )
+        }
+        needsAccountSetup = false
         hasCompletedOnboarding = true
     }
 
     private func signOut() {
         Task {
             try? await authService.signOut()
-            guard !authService.isAuthenticated else { return }
-            initializeBetterFitWithLocalPersistence()
         }
     }
 }

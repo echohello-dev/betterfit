@@ -50,6 +50,7 @@ struct BFSpecItem: Identifiable {
     let id = UUID()
     let value: String
     let label: String
+    var accessibilityIdentifier: String? = nil
 }
 
 struct BFSpecStrip: View {
@@ -60,21 +61,38 @@ struct BFSpecStrip: View {
     var body: some View {
         HStack(spacing: 18) {
             ForEach(items) { item in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.value)
-                        .font(BFTypography.specValue)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .foregroundStyle(ink ?? BFColors.textPrimary(for: scheme))
-                    Text(item.label)
-                        .font(BFTypography.eyebrow)
-                        .textCase(.uppercase)
-                        .tracking(BFTypography.labelTracking)
-                        .opacity(0.58)
-                        .foregroundStyle(ink ?? BFColors.textSecondary(for: scheme))
-                }
+                metric(item)
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func metric(_ item: BFSpecItem) -> some View {
+        if let identifier = item.accessibilityIdentifier {
+            metricContent(item)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.label)
+                .accessibilityValue(item.value)
+                .accessibilityIdentifier(identifier)
+        } else {
+            metricContent(item)
+        }
+    }
+
+    private func metricContent(_ item: BFSpecItem) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(item.value)
+                .font(BFTypography.specValue)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .foregroundStyle(ink ?? BFColors.textPrimary(for: scheme))
+            Text(item.label)
+                .font(BFTypography.eyebrow)
+                .textCase(.uppercase)
+                .tracking(BFTypography.labelTracking)
+                .opacity(0.58)
+                .foregroundStyle(ink ?? BFColors.textSecondary(for: scheme))
         }
     }
 }

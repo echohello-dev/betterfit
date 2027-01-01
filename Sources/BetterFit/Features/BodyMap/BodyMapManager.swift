@@ -4,6 +4,8 @@ import Foundation
 public class BodyMapManager {
     private var recoveryMap: BodyMapRecovery
     private let now: () -> Date
+    private let recoveryLock = NSLock()
+    private var restorationActivity: [(workout: Workout, date: Date)]?
     
     public init(
         recoveryMap: BodyMapRecovery = BodyMapRecovery(),
@@ -15,16 +17,41 @@ public class BodyMapManager {
     
     /// Get a current snapshot without changing the stored recovery baseline.
     public func getRecoveryMap() -> BodyMapRecovery {
-        var updatedMap = recoveryMap
-        updatedMap.updateRecovery(asOf: now())
-        return updatedMap
+        recoveryLock.withLock {
+            var updatedMap = recoveryMap
+            updatedMap.updateRecovery(asOf: now())
+            return updatedMap
+        }
     }
     
+    func restore(_ recovery: BodyMapRecovery) { recoveryLock.withLock { recoveryMap = recovery } }
+
+    func beginRestoration() {
+        recoveryLock.withLock { restorationActivity = [] }
+    }
+
+    func finishRestoration(_ baseline: BodyMapRecovery?) {
+        recoveryLock.withLock {
+            guard let activity = restorationActivity else { return }
+            restorationActivity = nil
+            guard let baseline else { return }
+            recoveryMap = baseline
+            for event in activity {
+                let date = max(event.date, recoveryMap.lastUpdated)
+                recoveryMap.updateRecovery(asOf: date)
+                recoveryMap.recordWorkout(event.workout, at: date)
+            }
+        }
+    }
+
     /// Record workout to update recovery map
     public func recordWorkout(_ workout: Workout) {
-        let date = now()
-        recoveryMap.updateRecovery(asOf: date)
-        recoveryMap.recordWorkout(workout, at: date)
+        recoveryLock.withLock {
+            let date = now()
+            restorationActivity?.append((workout, date))
+            recoveryMap.updateRecovery(asOf: date)
+            recoveryMap.recordWorkout(workout, at: date)
+        }
     }
     
     /// Get recovery status for a specific region
@@ -74,7 +101,10 @@ public class BodyMapManager {
     
     /// Reset recovery map
     public func reset() {
-        recoveryMap = BodyMapRecovery(lastUpdated: now())
+        recoveryLock.withLock {
+            recoveryMap = BodyMapRecovery(lastUpdated: now())
+            restorationActivity?.removeAll()
+        }
     }
 }
 

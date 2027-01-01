@@ -43,16 +43,23 @@ struct RootTabView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AppTab = .workout
-    @State private var activeWorkoutId: UUID?
-    @State private var activeSession = ActiveSessionState()
+    @State var activeWorkoutId: UUID?
+    @State var activeSession = ActiveSessionState()
     @State private var showStopConfirmation = false
-    @State private var showActiveSession = false
+    @State var showActiveSession = false
+    @State var loadedDraftScope: String?
+    @State var isRestoringSession = false
+    @State var hasUnrestoredDraft = false
+    @State private var restoreAttempt = 0
+    @State var isFinishingSession = false
+    @State var sessionStorageError: String?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSearch = false
     @State private var showProfile = false
     @State private var searchQuery = ""
     @State private var healthKitManager: HealthKitManager?
-    @State private var planManager: WorkoutPlanManager
-    @State private var summaryData: WorkoutSummaryData?
+    @State var planManager: WorkoutPlanManager
+    @State var summaryData: WorkoutSummaryData?
     @State private var showSummary = false
     @State private var isKeyboardVisible = false
 
@@ -84,7 +91,7 @@ struct RootTabView: View {
     }
 
     private var hasActiveWorkout: Bool {
-        activeWorkoutId != nil || betterFit.getActiveWorkout() != nil
+        hasUnrestoredDraft || activeWorkoutId != nil || betterFit.getActiveWorkout() != nil
     }
 
     /// One-yellow rule (design.md): at most one yellow fill is visible at a time.
@@ -96,6 +103,19 @@ struct RootTabView: View {
 
     var body: some View {
         tabView
+            .disabled(isRestoringSession || isFinishingSession)
+            .task(id: "\(draftScope ?? "disabled"):\(restoreAttempt)") {
+                let scope = draftScope
+                let openAfterRetry = restoreAttempt > 0 && loadedDraftScope == scope
+                await restoreActiveSession()
+                if !Task.isCancelled, loadedDraftScope == scope, openAfterRetry,
+                   betterFit.getActiveWorkout() != nil {
+                    showActiveSession = true
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { checkpointActiveSession() }
+            }
             .onAppear {
                 if healthKitManager == nil {
                     healthKitManager = HealthKitManager(healthKitService: betterFit.healthKitService)
@@ -117,10 +137,14 @@ struct RootTabView: View {
                     theme: theme,
                     healthKitManager: healthKitManager,
                     onEnd: completeWorkout,
-                    onFinishedSummary: { summaryData = $0 }
+                    onFinishedSummary: { summaryData = $0 },
+                    onCheckpoint: checkpointActiveSession
                 )
                 .toolbar(.hidden, for: .navigationBar)
             }
+            .disabled(isFinishingSession)
+            .interactiveDismissDisabled(isFinishingSession)
+            .modifier(WorkoutProgressAlert(message: $sessionStorageError, enabled: true))
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
@@ -153,6 +177,9 @@ struct RootTabView: View {
             }
         }
         .tint(BFColors.accentText(for: colorScheme))
+        .modifier(WorkoutProgressAlert(
+            message: $sessionStorageError, enabled: !showActiveSession && !showSummary
+        ))
     }
 
     // MARK: - Tab view
@@ -218,7 +245,9 @@ struct RootTabView: View {
             isPresented: $showStopConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Complete & save") { completeWorkout() }
+            if !hasUnrestoredDraft {
+                Button("Complete & save") { completeWorkout() }
+            }
             Button("Discard workout", role: .destructive) { cancelWorkout() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -233,19 +262,20 @@ struct RootTabView: View {
     }
 
     private func completeWorkout() {
-        if let workout = betterFit.getActiveWorkout() {
-            var completedWorkout = workout
-            completedWorkout.isCompleted = true
-            completedWorkout.duration = Date.now.timeIntervalSince(workout.date)
-            betterFit.completeWorkout(completedWorkout)
-        }
-        activeWorkoutId = nil
-        showActiveSession = false
-        NotificationCenter.default.post(name: .workoutCompleted, object: nil)
+        finishActiveSession()
     }
 
     private func cancelWorkout() {
+        do {
+            try draftStore?.clear()
+            try acknowledgeClearedDraft(scope: draftScope)
+        } catch {
+            sessionStorageError = "Your workout could not be discarded. Please try again."
+            return
+        }
         betterFit.cancelWorkout()
+        summaryData = nil
+        hasUnrestoredDraft = false
         activeWorkoutId = nil
         showActiveSession = false
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
@@ -253,6 +283,11 @@ struct RootTabView: View {
 
     private func startOrResumeWorkout() {
         selectedTab = .workout
+
+        if hasUnrestoredDraft {
+            restoreAttempt += 1
+            return
+        }
 
         if hasActiveWorkout {
             betterFit.resumeWorkout()
@@ -268,13 +303,14 @@ struct RootTabView: View {
         } else if !planManager.usesTrainingSetup, let recommended = betterFit.getRecommendedWorkout() {
             workoutToStart = recommended
         } else {
-            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date())
+            workoutToStart = Workout(name: "Quick workout", exercises: [], date: Date(), tracksSets: true)
         }
 
         workoutToStart.date = .now
         activeSession = ActiveSessionState()
         betterFit.startWorkout(workoutToStart)
         activeWorkoutId = workoutToStart.id
+        checkpointActiveSession()
         NotificationCenter.default.post(name: .workoutStarted, object: workoutToStart.id)
         showActiveSession = true
     }

@@ -34,7 +34,10 @@ Starts a workout and enables auto-tracking.
 
 ##### `completeWorkout(_:)`
 ```swift
-public func completeWorkout(_ workout: Workout)
+@discardableResult
+public func completeWorkout(
+    _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
+) -> Bool
 ```
 Completes a workout, updating history, recovery, streaks, and AI analysis.
 
@@ -313,6 +316,45 @@ public struct Workout: Identifiable, Codable, Equatable
 - `duration: TimeInterval?`
 - `isCompleted: Bool`
 - `templateId: UUID?`
+
+### Unfinished workout checkpoints
+
+`WorkoutDraft` stores an unfinished `Workout`, exercise/set cursor and optional
+rest deadline. `WorkoutDraftStore(directory:scope:)` atomically saves and loads
+one checkpoint per scope, independently of completed history. Callers must use
+distinct scopes for accounts, guests, demo mode and tests. The stored scope is
+checked again on load; filenames alone do not establish ownership.
+`ownerScope(isGuest:userID:usesLocalPersistence:)` rejects sign-in and sign-out
+transitions where the selected identity does not yet match its persistence type.
+
+`save(_:)` rejects completed workouts and invalid set values without replacing
+the previous checkpoint. `load(completedWorkoutIDs:)` removes and returns nil
+for a checkpoint whose workout is already saved as completed. `clear()` removes
+only that scope's checkpoint and is safe to repeat. Storage and decoding errors
+are thrown to the caller. The iOS host checkpoints confirmed edits/logged sets
+and offers Resume after relaunch; raw text still being typed is not checkpointed.
+Finishing uses `BetterFit.completeWorkout(_:)` as the single staging gate. A false
+result keeps the active session and checkpoint for retry; the host clears the
+checkpoint and announces completion only after a true result.
+Restoration checks synchronous completed history, including locally staged cloud
+workouts, before remote access, then unions those IDs with remote completions.
+An offline relaunch can therefore remove a staged completion's leftover draft
+without querying the server or offering the completed workout again.
+
+`loadForRestoration(localCompletedWorkoutIDs:allowOfflineResume:fetchHistory:)`
+validates the local checkpoint and completion evidence before accessing history,
+and rechecks local evidence and task cancellation afterwards. Cloud callers may
+opt into resume on recognised connectivity failures only. Local corruption,
+authentication failures, server errors and cancellation remain errors.
+
+The iOS host passes `workoutDraftScope` to `completeWorkout` when a checkpoint
+exists. Cloud staging records carry that scope until upload or checkpoint
+cleanup. Successful upload retains only a scoped UUID marker before removing
+staging, protecting the interval before checkpoint cleanup without retaining
+another workout payload. After removing the checkpoint, callers acknowledge it
+with `acknowledgeWorkoutDraftCleared(for:draftScope:)`. This clears the marker
+and disables protection on still-pending records so later upload cannot recreate
+it. An absent checkpoint is also acknowledged after account validation.
 
 ### `WorkoutTemplate`
 

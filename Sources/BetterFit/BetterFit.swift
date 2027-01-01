@@ -33,10 +33,21 @@ public class BetterFit {
 
     public let persistenceService: PersistenceProtocol
 
+    // MARK: - Notifications
+
+    /// Posted on the main queue whenever persisted or in-memory workout history changes.
+    public static let historyDidChangeNotification = Notification.Name("BetterFit.historyDidChange")
+
     // MARK: - State
 
     private var workoutHistory: [Workout] = []
+    private(set) var initialLoad: Task<Void, Never>?
     private let workoutHistoryLock = NSLock()
+    // Both remote rows store a best streak. Never replace an unread row with an estimate.
+    private let remoteReadLock = NSLock()
+    private var remoteReads = (profile: false, streak: false)
+    private var progress: WorkoutProgressJournal
+    private var remoteProgressTask: Task<Void, Never>?
 
     // MARK: - Initialization
 
@@ -44,6 +55,7 @@ public class BetterFit {
         // Default to local persistence (guest mode) if none provided
         self.persistenceService = persistenceService ?? LocalPersistenceService()
 
+        self.progress = WorkoutProgressJournal(store: self.persistenceService)
         self.planManager = PlanManager()
         self.templateManager = TemplateManager()
         self.equipmentSwapManager = EquipmentSwapManager()
@@ -56,54 +68,134 @@ public class BetterFit {
         self.imageService = EquipmentImageService()
         self.healthKitService = HealthKitService()
 
-        // Load persisted data
-        Task {
-            await loadPersistedData()
+        if let localPersistence = self.persistenceService as? LocalPersistenceService {
+            hydrateFromLocalPersistence(localPersistence)
+        } else {
+            let cloud = self.persistenceService as? SupabasePersistenceService
+            let staged = Self.pendingInReplayOrder(cloud?.pendingCompletions() ?? [])
+            // A process exit can interrupt completion between staging and journalling.
+            for entry in staged where entry.firstCredit == true && entry.workout.earnsTrainingCredit {
+                if progress.record(entry.workout) {
+                    try? cloud?.markCreditJournalled(entry.workout.id)
+                }
+            }
+            let pending = staged.map(\.workout)
+            mergePersistedWorkouts(pending)
+            bodyMapManager.beginRestoration()
+            let progress = Task {
+                await loadPersistedData()
+                guard let cloud, !pending.isEmpty else { return }
+                for workout in pending {
+                    do {
+                        try await cloud.upload(workout)
+                        confirmUploadedWorkout(workout)
+                    } catch {
+                        // Leave the staged workout for the next authenticated launch.
+                        continue
+                    }
+                }
+                await flushPendingProgress()
+            }
+            remoteProgressTask = progress
+            initialLoad = Task {
+                await progress.value
+                await loadPlanAndTemplates()
+            }
         }
     }
 
     // MARK: - Data Loading
 
-    /// Load persisted data from storage
-    private func loadPersistedData() async {
-        do {
-            // Load workout history
-            let persistedWorkouts = try await persistenceService.getWorkouts()
-            withWorkoutHistory { currentWorkouts in
-                let persistedIds = Set(persistedWorkouts.map(\.id))
-                currentWorkouts = persistedWorkouts + currentWorkouts.filter {
-                    !persistedIds.contains($0.id)
-                }
-            }
+    private func hydrateFromLocalPersistence(_ localPersistence: LocalPersistenceService) {
+        if let recovery = try? localPersistence.getBodyMapRecoverySynchronously() {
+            bodyMapManager.restore(recovery)
+        }
 
-            // Load user profile
-            if let profile = try await persistenceService.getUserProfile() {
+        do {
+            let persistedWorkouts = try localPersistence.getWorkoutsSynchronously()
+            mergePersistedWorkouts(persistedWorkouts)
+
+            if let profile = try localPersistence.getUserProfileSynchronously() {
                 socialManager.updateUserProfile(profile)
             }
 
-            // Load streak data
-            _ = try await persistenceService.getStreakData()
-            // Update social manager with streak data (implementation depends on SocialManager API)
+            let streakData = localPersistence.getStreakDataSynchronously()
+            restoreStreak(streakData, fallbackWorkouts: persistedWorkouts)
 
-            // Load active plan
-            if let activePlan = try await persistenceService.getActivePlan() {
+            if let activePlan = try localPersistence.getActivePlanSynchronously() {
                 planManager.updatePlan(activePlan)
             }
 
-            // Load templates
-            let templates = try await persistenceService.getTemplates()
+            let templates = try localPersistence.getTemplatesSynchronously()
             for template in templates {
                 templateManager.addTemplate(template)
             }
-
-            // Load recovery data
-            if try await persistenceService.getBodyMapRecovery() != nil {
-                // Update body map with recovery data (implementation depends on BodyMapManager API)
-                // bodyMapManager.setRecovery(recovery)
-            }
-
         } catch {
-            print("Failed to load persisted data: \(error)")
+            print("Failed to load local persisted data: \(error)")
+        }
+    }
+
+    /// Load persisted data from storage
+    @MainActor
+    private func loadPersistedData() async {
+        if let workouts = try? await persistenceService.getWorkouts() {
+            mergePersistedWorkouts(workouts)
+            remoteReadLock.withLock {
+                for workout in workouts where workout.earnsTrainingCredit { progress.confirmUpload(workout.id) }
+            }
+        }
+        await readMissingProgress()
+        await flushPendingProgress()
+        notifyHistoryDidChange()
+    }
+
+    @MainActor
+    private func loadPlanAndTemplates() async {
+        if let plan = try? await persistenceService.getActivePlan() {
+            planManager.updatePlan(plan)
+        }
+        for template in (try? await persistenceService.getTemplates()) ?? [] {
+            templateManager.addTemplate(template)
+        }
+        let recovery = try? await persistenceService.getBodyMapRecovery()
+        bodyMapManager.finishRestoration(recovery)
+    }
+
+    private func mergePersistedWorkouts(_ persistedWorkouts: [Workout]) {
+        withWorkoutHistory { currentWorkouts in
+            let existing = Set(currentWorkouts.map(\.id))
+            currentWorkouts += persistedWorkouts.filter {
+                !existing.contains($0.id)
+            }
+        }
+    }
+
+    private func restoreStreak(
+        _ streakData: (currentStreak: Int, longestStreak: Int, lastWorkoutDate: Date?),
+        fallbackWorkouts: [Workout]
+    ) {
+        if streakData.lastWorkoutDate != nil || streakData.currentStreak > 0 || streakData.longestStreak > 0 {
+            socialManager.restoreStreak(
+                currentStreak: streakData.currentStreak,
+                longestStreak: streakData.longestStreak,
+                lastWorkoutDate: streakData.lastWorkoutDate
+            )
+        } else {
+            let creditedWorkouts = fallbackWorkouts.filter(\.earnsTrainingCredit)
+            let profileBest = socialManager.getUserProfile().longestStreak
+            guard !creditedWorkouts.isEmpty || profileBest > 0 else { return }
+            let summary = WorkoutHistorySummary(workouts: creditedWorkouts, now: Date())
+            socialManager.restoreStreak(
+                currentStreak: summary.streak,
+                longestStreak: max(summary.streak, profileBest),
+                lastWorkoutDate: creditedWorkouts.map(\.date).max()
+            )
+        }
+    }
+
+    private func notifyHistoryDidChange() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Self.historyDidChangeNotification, object: self)
         }
     }
 
@@ -111,7 +203,9 @@ public class BetterFit {
 
     /// Start a new workout
     public func startWorkout(_ workout: Workout) {
-        autoTrackingService.startTracking(workout: workout)
+        var session = workout
+        if session.plannedSetCount > 0 { session.tracksSets = true }
+        autoTrackingService.startTracking(workout: session)
 
         // Schedule smart notifications
         scheduleWorkoutNotifications()
@@ -137,50 +231,81 @@ public class BetterFit {
         autoTrackingService.stopTracking()
     }
 
-/// Complete a workout
+    /// Complete a workout
     /// - Parameters:
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
-    public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) {
-        autoTrackingService.stopTracking()
-
-        // Record in history
-        let history = withWorkoutHistory { currentWorkouts in
-            currentWorkouts.append(workout)
-            return currentWorkouts
+    ///   - workoutDraftScope: Optional checkpoint scope requiring protection until its draft is cleared.
+    @discardableResult
+    public func completeWorkout(
+        _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
+    ) -> Bool {
+        let cloud = persistenceService as? SupabasePersistenceService
+        let history: [Workout]
+        let action: Workout.CompletionAction
+        do {
+            (history, action) = try recordCompletion(workout, scope: workoutDraftScope)
+        } catch {
+            return false
         }
-
-        // Persist workout
-        Task {
-            try? await persistenceService.saveWorkout(workout)
-
-            // Save to HealthKit (skip for demo data)
-            if saveToHealthKit {
-                _ = await healthKitService.saveWorkout(workout)
+        autoTrackingService.stopTracking()
+        guard action != .ignoreStale else { return true }
+        let earnsCredit = action == .firstCredit
+        if earnsCredit {
+            bodyMapManager.recordWorkout(workout)
+            remoteReadLock.withLock {
+                if persistenceService is LocalPersistenceService {
+                    socialManager.recordWorkout(date: workout.date)
+                } else if progress.record(workout) {
+                    try? cloud?.markCreditJournalled(workout.id)
+                }
             }
         }
+        let writesHealthKit = saveToHealthKit && action.writesHealthKit
 
-        // Update recovery map
-        bodyMapManager.recordWorkout(workout)
-
-        // Update streak
-        socialManager.recordWorkout(date: workout.date)
-
-        // Persist user profile, streak data, and recovery map
-        Task {
-            try? await persistenceService.saveUserProfile(socialManager.getUserProfile())
-            try? await persistenceService.saveStreakData(
+        // Persist workout, user profile, streak data, and recovery map
+        if let localPersistence = persistenceService as? LocalPersistenceService {
+            try? localPersistence.saveUserProfileSynchronously(socialManager.getUserProfile())
+            localPersistence.saveStreakDataSynchronously(
                 currentStreak: socialManager.getCurrentStreak(),
                 longestStreak: socialManager.getLongestStreak(),
                 lastWorkoutDate: socialManager.getLastWorkoutDate()
             )
-            try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+            try? localPersistence.saveBodyMapRecoverySynchronously(bodyMapManager.getRecoveryMap())
+            if writesHealthKit {
+                Task {
+                    _ = await healthKitService.saveWorkout(workout)
+                }
+            }
+        } else {
+            if writesHealthKit {
+                Task { _ = await healthKitService.saveWorkout(workout) }
+            }
+            remoteReadLock.withLock {
+                let previous = remoteProgressTask
+                remoteProgressTask = Task {
+                    await previous?.value
+                    // Preserve replacement order, including unlogged and logged versions of one ID.
+                    do {
+                        if let cloud {
+                            try await cloud.upload(workout)
+                        } else {
+                            try await persistenceService.saveWorkout(workout)
+                        }
+                        confirmUploadedWorkout(workout)
+                    } catch {
+                        // The scoped pending workout remains available for the next launch.
+                    }
+                    await saveRemoteProgress()
+                }
+            }
         }
 
         // Analyze and adapt plan if needed
-        if let activePlan = planManager.getActivePlan() {
+        if earnsCredit, let activePlan = planManager.getActivePlan() {
+            let creditedHistory = history.filter(\.earnsTrainingCredit)
             let adaptations = aiAdaptationService.analyzePerformance(
-                workouts: history,
+                workouts: creditedHistory,
                 currentPlan: activePlan
             )
 
@@ -195,6 +320,9 @@ public class BetterFit {
                 }
             }
         }
+
+        notifyHistoryDidChange()
+        return true
     }
 
     /// Get workout history
@@ -313,16 +441,6 @@ public class BetterFit {
         )
     }
 
-    // MARK: - Private Helpers
-
-    private func withWorkoutHistory<Result>(
-        _ operation: (inout [Workout]) -> Result
-    ) -> Result {
-        workoutHistoryLock.lock()
-        defer { workoutHistoryLock.unlock() }
-        return operation(&workoutHistory)
-    }
-
     // MARK: - Health Integration
 
     /// Process motion data from Watch
@@ -344,5 +462,163 @@ public class BetterFit {
     /// No-op when no workout is active.
     public func updateActiveWorkout(_ workout: Workout) {
         autoTrackingService.updateCurrentWorkout(workout)
+    }
+}
+
+// MARK: - Workout history
+
+extension BetterFit {
+    private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
+        // A stale draft must never erase the logged sets that establish prior credit.
+        return try withWorkoutHistory { currentWorkouts in
+            let action = workout.completionAction(in: currentWorkouts)
+            if action != .ignoreStale {
+                try (persistenceService as? SupabasePersistenceService)?.stage(
+                    workout, workoutDraftScope: scope, firstCredit: action == .firstCredit
+                )
+                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+                currentWorkouts.removeAll { $0.id == workout.id }
+                currentWorkouts.append(workout)
+            }
+            return (currentWorkouts, action)
+        }
+    }
+
+    private func withWorkoutHistory<Result>(
+        _ operation: (inout [Workout]) throws -> Result
+    ) rethrows -> Result {
+        workoutHistoryLock.lock()
+        defer { workoutHistoryLock.unlock() }
+        return try operation(&workoutHistory)
+    }
+}
+
+// MARK: - Remote workout progress
+
+extension BetterFit {
+    // Directory order is unspecified. Confirm consecutive days in order so a
+    // newer upload cannot break the streak before the intervening day arrives.
+    static func pendingInReplayOrder(
+        _ staged: [SupabasePersistenceService.PendingWorkout]
+    ) -> [SupabasePersistenceService.PendingWorkout] {
+        staged.sorted { $0.workout.date < $1.workout.date }
+    }
+}
+
+private extension BetterFit {
+    // The initial load and subsequent saves run in order. A failed read leaves only
+    // that row pending. Completions can arrive synchronously during either await.
+    func readMissingProgress() async {
+        if !remoteReads.profile {
+            do {
+                let saved = try await persistenceService.getUserProfile()
+                remoteReadLock.withLock {
+                    var profile = saved ?? socialManager.getUserProfile()
+                    if remoteReads.streak { profile.currentStreak = socialManager.getCurrentStreak() }
+                    profile.longestStreak = max(profile.longestStreak, socialManager.getLongestStreak())
+                    socialManager.updateUserProfile(profile)
+                    remoteReads.profile = true
+                }
+            } catch {
+                print("Failed to load persisted profile: \(error)")
+            }
+        }
+
+        if !remoteReads.streak {
+            let saved = try? await persistenceService.getStreakData()
+            remoteReadLock.withLock {
+                let previous = socialManager.getUserProfile()
+                if let saved, saved.lastWorkoutDate != nil || saved.currentStreak > 0 || saved.longestStreak > 0 {
+                    var streak = Streak(
+                        currentStreak: saved.currentStreak,
+                        longestStreak: max(saved.longestStreak, socialManager.getUserProfile().longestStreak),
+                        lastWorkoutDate: saved.lastWorkoutDate
+                    )
+                    for date in progress.streakDates where date > (streak.lastWorkoutDate ?? .distantPast) {
+                        streak.updateWithWorkout(date: date)
+                    }
+                    restoreStreak((streak.currentStreak, streak.longestStreak, streak.lastWorkoutDate),
+                                  fallbackWorkouts: [])
+                } else {
+                    let confirmed = getWorkoutHistory().filter { !progress.awaitsUpload($0.id) }
+                    restoreStreak((0, 0, nil), fallbackWorkouts: confirmed)
+                }
+                if saved != nil {
+                    remoteReads.streak = true
+                    if remoteReads.profile && previous != socialManager.getUserProfile() {
+                        progress.refreshProfileCounters()
+                    }
+                }
+            }
+        }
+    }
+
+    func confirmUploadedWorkout(_ workout: Workout) {
+        guard workout.earnsTrainingCredit else { return }
+        remoteReadLock.withLock {
+            if progress.confirmUpload(workout.id) {
+                socialManager.recordWorkout(date: workout.date)
+            }
+        }
+    }
+
+    func saveRemoteProgress() async {
+        await readMissingProgress()
+        await flushPendingProgress()
+        // A provisional map could be loaded as the baseline and credited twice.
+        await initialLoad?.value
+        try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
+    }
+
+    private struct ProgressSnapshot {
+        let profile: UserProfile
+        let lastDate: Date?
+        let profileIDs: Set<UUID>
+        let legacyPendingIDs: Set<UUID>
+        let streakIDs: Set<UUID>
+    }
+
+    func flushPendingProgress() async {
+        // A finish during either write must not be acknowledged by this snapshot.
+        let snapshot = remoteReadLock.withLock {
+            let profile = socialManager.getUserProfile()
+            let ids = remoteReads.profile ? progress.profileIDs : []
+            return ProgressSnapshot(
+                profile: profile, lastDate: socialManager.getLastWorkoutDate(),
+                profileIDs: ids, legacyPendingIDs: progress.legacyPendingIDs,
+                streakIDs: remoteReads.streak ? progress.streakIDs : []
+            )
+        }
+        if !snapshot.profileIDs.isEmpty {
+            do {
+                if let owner = persistenceService as? WorkoutProgressOwner {
+                    let total = try await owner.creditWorkouts(
+                        snapshot.profileIDs, pending: snapshot.legacyPendingIDs, profile: snapshot.profile
+                    )
+                    remoteReadLock.withLock {
+                        var profile = socialManager.getUserProfile()
+                        profile.totalWorkouts = total
+                        socialManager.updateUserProfile(profile)
+                    }
+                } else {
+                    try await persistenceService.saveUserProfile(snapshot.profile)
+                }
+                remoteReadLock.withLock { progress.acknowledge(.profile, ids: snapshot.profileIDs) }
+            } catch {
+                print("Profile progress remains pending: \(error)")
+            }
+        }
+        if !snapshot.streakIDs.isEmpty {
+            do {
+                try await persistenceService.saveStreakData(
+                    currentStreak: snapshot.profile.currentStreak,
+                    longestStreak: snapshot.profile.longestStreak,
+                    lastWorkoutDate: snapshot.lastDate
+                )
+                remoteReadLock.withLock { progress.acknowledge(.streak, ids: snapshot.streakIDs) }
+            } catch {
+                print("Streak progress remains pending: \(error)")
+            }
+        }
     }
 }

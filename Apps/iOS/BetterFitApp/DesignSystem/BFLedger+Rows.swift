@@ -26,12 +26,22 @@ struct BFLedgerRow<Trailing: View>: View {
     var systemImage: String? = nil
     var thumbnail: Image?
     let title: String
+    var titleIdentifier: String?
     var meta: String? = nil
     var dim = false
     var accentEdge = false
     @ViewBuilder var trailing: Trailing
 
     @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    private var titleText: some View {
+        if let titleIdentifier {
+            Text(title).accessibilityIdentifier(titleIdentifier)
+        } else {
+            Text(title)
+        }
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -62,7 +72,7 @@ struct BFLedgerRow<Trailing: View>: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                titleText
                     .font(BFTypography.bodyEmphasis)
                     .foregroundStyle(BFColors.textPrimary(for: scheme))
                     .lineLimit(2)

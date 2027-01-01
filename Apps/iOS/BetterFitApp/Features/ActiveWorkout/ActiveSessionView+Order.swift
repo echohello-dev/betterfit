@@ -8,6 +8,7 @@ extension ActiveSessionView {
     // MARK: - Order + supersets
 
     func persistOrder() {
+        defer { onCheckpoint?() }
         guard var updatedWorkout = workout else { return }
         let all = updatedWorkout.exercises
         updatedWorkout.exercises = orderedIDs.compactMap { id in all.first(where: { $0.id == id }) }
@@ -18,6 +19,7 @@ extension ActiveSessionView {
     }
 
     func moveExercise(from: Int, to: Int) {
+        defer { onCheckpoint?() }
         ensureOrderSeeded()
         guard exercises.indices.contains(from),
               to >= 0, to < orderedIDs.count, from != to

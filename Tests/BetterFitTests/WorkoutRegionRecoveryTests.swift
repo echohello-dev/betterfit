@@ -71,9 +71,12 @@ struct WorkoutRegionRecoveryTests {
         Workout(
             name: "Training session",
             exercises: groups.map { muscles in
-                WorkoutExercise(exercise: Exercise(
-                    name: "Exercise", equipmentRequired: .bodyweight, muscleGroups: muscles
-                ))
+                WorkoutExercise(
+                    exercise: Exercise(
+                        name: "Exercise", equipmentRequired: .bodyweight, muscleGroups: muscles
+                    ),
+                    sets: [ExerciseSet(reps: 8, isCompleted: true)]
+                )
             }
         )
     }
