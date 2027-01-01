@@ -203,7 +203,9 @@ public class BetterFit {
 
     /// Start a new workout
     public func startWorkout(_ workout: Workout) {
-        autoTrackingService.startTracking(workout: workout)
+        var session = workout
+        if session.plannedSetCount > 0 { session.tracksSets = true }
+        autoTrackingService.startTracking(workout: session)
 
         // Schedule smart notifications
         scheduleWorkoutNotifications()
@@ -234,31 +236,22 @@ public class BetterFit {
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
     @discardableResult
-    public func completeWorkout(_ workout: Workout, saveToHealthKit: Bool = true) -> Bool {
+    public func completeWorkout(
+        _ workout: Workout, saveToHealthKit: Bool = true
+    ) -> Bool {
         let cloud = persistenceService as? SupabasePersistenceService
         let history: [Workout]
-        let firstCredit: Bool
+        let action: Workout.CompletionAction
         do {
-            (history, firstCredit) = try withWorkoutHistory { current in
-                let first = workout.earnsTrainingCredit && !current.contains {
-                    $0.id == workout.id && $0.earnsTrainingCredit
-                }
-                try cloud?.stage(workout, firstCredit: first)
-                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
-                current.removeAll { $0.id == workout.id }
-                current.append(workout)
-                return (current, first)
-            }
+            (history, action) = try recordCompletion(workout)
         } catch {
             return false
         }
         autoTrackingService.stopTracking()
-
-        // Update recovery map
-        bodyMapManager.recordWorkout(workout)
-
-        // Update streak
-        if firstCredit {
+        guard action != .ignoreStale else { return true }
+        let earnsCredit = action == .firstCredit
+        if earnsCredit {
+            bodyMapManager.recordWorkout(workout)
             remoteReadLock.withLock {
                 if persistenceService is LocalPersistenceService {
                     socialManager.recordWorkout(date: workout.date)
@@ -267,6 +260,7 @@ public class BetterFit {
                 }
             }
         }
+        let writesHealthKit = saveToHealthKit && action.writesHealthKit
 
         // Persist workout, user profile, streak data, and recovery map
         if let localPersistence = persistenceService as? LocalPersistenceService {
@@ -277,28 +271,29 @@ public class BetterFit {
                 lastWorkoutDate: socialManager.getLastWorkoutDate()
             )
             try? localPersistence.saveBodyMapRecoverySynchronously(bodyMapManager.getRecoveryMap())
-            if saveToHealthKit {
+            if writesHealthKit {
                 Task {
                     _ = await healthKitService.saveWorkout(workout)
                 }
             }
         } else {
-            let upload = Task {
-                if let cloud {
-                    try await cloud.upload(workout)
-                } else {
-                    try await persistenceService.saveWorkout(workout)
-                }
-            }
-            if saveToHealthKit {
+            if writesHealthKit {
                 Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
-                    if case .success = await upload.result {
+                    // Preserve replacement order, including unlogged and logged versions of one ID.
+                    do {
+                        if let cloud {
+                            try await cloud.upload(workout)
+                        } else {
+                            try await persistenceService.saveWorkout(workout)
+                        }
                         confirmUploadedWorkout(workout)
+                    } catch {
+                        // The scoped pending workout remains available for the next launch.
                     }
                     await saveRemoteProgress()
                 }
@@ -306,9 +301,10 @@ public class BetterFit {
         }
 
         // Analyze and adapt plan if needed
-        if let activePlan = planManager.getActivePlan() {
+        if earnsCredit, let activePlan = planManager.getActivePlan() {
+            let creditedHistory = history.filter(\.earnsTrainingCredit)
             let adaptations = aiAdaptationService.analyzePerformance(
-                workouts: history,
+                workouts: creditedHistory,
                 currentPlan: activePlan
             )
 
@@ -444,16 +440,6 @@ public class BetterFit {
         )
     }
 
-    // MARK: - Private Helpers
-
-    private func withWorkoutHistory<Result>(
-        _ operation: (inout [Workout]) throws -> Result
-    ) rethrows -> Result {
-        workoutHistoryLock.lock()
-        defer { workoutHistoryLock.unlock() }
-        return try operation(&workoutHistory)
-    }
-
     // MARK: - Health Integration
 
     /// Process motion data from Watch
@@ -475,6 +461,34 @@ public class BetterFit {
     /// No-op when no workout is active.
     public func updateActiveWorkout(_ workout: Workout) {
         autoTrackingService.updateCurrentWorkout(workout)
+    }
+}
+
+// MARK: - Workout history
+
+extension BetterFit {
+    private func recordCompletion(_ workout: Workout) throws -> ([Workout], Workout.CompletionAction) {
+        // A stale draft must never erase the logged sets that establish prior credit.
+        return try withWorkoutHistory { currentWorkouts in
+            let action = workout.completionAction(in: currentWorkouts)
+            if action != .ignoreStale {
+                try (persistenceService as? SupabasePersistenceService)?.stage(
+                    workout, firstCredit: action == .firstCredit
+                )
+                try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
+                currentWorkouts.removeAll { $0.id == workout.id }
+                currentWorkouts.append(workout)
+            }
+            return (currentWorkouts, action)
+        }
+    }
+
+    private func withWorkoutHistory<Result>(
+        _ operation: (inout [Workout]) throws -> Result
+    ) rethrows -> Result {
+        workoutHistoryLock.lock()
+        defer { workoutHistoryLock.unlock() }
+        return try operation(&workoutHistory)
     }
 }
 
@@ -539,6 +553,7 @@ private extension BetterFit {
     }
 
     func confirmUploadedWorkout(_ workout: Workout) {
+        guard workout.earnsTrainingCredit else { return }
         remoteReadLock.withLock {
             if progress.confirmUpload(workout.id) {
                 socialManager.recordWorkout(date: workout.date)
@@ -549,7 +564,7 @@ private extension BetterFit {
     func saveRemoteProgress() async {
         await readMissingProgress()
         await flushPendingProgress()
-        // Avoid persisting provisional activity as its own startup baseline.
+        // A provisional map could be loaded as the baseline and credited twice.
         await initialLoad?.value
         try? await persistenceService.saveBodyMapRecovery(bodyMapManager.getRecoveryMap())
     }

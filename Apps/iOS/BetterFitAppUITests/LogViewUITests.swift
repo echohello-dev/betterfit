@@ -83,6 +83,11 @@ final class LogViewUITests: XCTestCase {
         // Launch in kg with demo auto-seeding disabled so we verify real logged data.
         launchApp(weightUnit: "kg", demoSeed: false)
 
+        // Capture Targets count before finishing a partial workout so we assert the exact delta.
+        navigateToTargets()
+        let targetsBefore = targetsWorkoutsDoneCount()
+        navigateToWorkout()
+
         // Start Legs A (4 planned exercises; first exercise is Squat with 4 sets).
         startLegsWorkout()
 
@@ -164,6 +169,17 @@ final class LogViewUITests: XCTestCase {
         ).firstMatch
         XCTAssertFalse(zeroStreakNote.exists, "Active streak should survive relaunch")
 
+        // Verify Targets weekly count incremented by 1 and today's plan day stays completed after relaunch.
+        navigateToTargets()
+        XCTAssertEqual(
+            targetsWorkoutsDoneCount(),
+            targetsBefore + 1,
+            "Partial session with a logged set should increment weekly targets and survive relaunch"
+        )
+        let todayCompleted = app.staticTexts["Today · Completed"]
+        scrollUntilExists(todayCompleted)
+        XCTAssertTrue(todayCompleted.exists, "Today's plan day should show completed after a logged session")
+
         // Relaunch with lbs unit preference and verify LogView + detail convert cleanly.
         app.terminate()
         launchApp(weightUnit: "lbs", demoSeed: false)
@@ -191,8 +207,29 @@ final class LogViewUITests: XCTestCase {
 
     func testZeroSetWorkoutShowsAccessibleEmptyDetail() throws {
         launchApp(weightUnit: "lbs", demoSeed: false)
+
+        navigateToTargets()
+        let targetsBefore = targetsWorkoutsDoneCount()
+        let hadTodayCompletedBefore = app.staticTexts["Today · Completed"].exists
+        navigateToWorkout()
+
         startLegsWorkout()
         finishActiveSessionAndDismissSummary()
+
+        // Zero-set strength session must not increment weekly targets or mark today complete.
+        navigateToTargets()
+        XCTAssertEqual(
+            targetsWorkoutsDoneCount(),
+            targetsBefore,
+            "Zero-set strength session must not increment weekly Targets workout count"
+        )
+        if !hadTodayCompletedBefore {
+            let todayCompleted = app.staticTexts["Today · Completed"]
+            XCTAssertFalse(
+                todayCompleted.exists,
+                "Zero-set strength session must not mark today's plan day completed"
+            )
+        }
 
         navigateToLog()
         let firstWorkoutRow = workoutRows().firstMatch
@@ -255,6 +292,34 @@ final class LogViewUITests: XCTestCase {
         tabs[3].tap()
 
         XCTAssertTrue(app.staticTexts["Log"].waitForExistence(timeout: 5))
+    }
+
+    private func navigateToTargets() {
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 5))
+
+        let tabs = tabBar.buttons.allElementsBoundByIndex
+        XCTAssertGreaterThan(tabs.count, 2, "Expected at least 3 tabs")
+        tabs[2].tap()
+
+        XCTAssertTrue(app.staticTexts["Targets"].waitForExistence(timeout: 5))
+    }
+
+    private func navigateToWorkout() {
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 5))
+
+        let tabs = tabBar.buttons.allElementsBoundByIndex
+        XCTAssertGreaterThan(tabs.count, 0, "Expected Workout tab")
+        tabs[0].tap()
+
+        XCTAssertTrue(app.staticTexts["Plan"].waitForExistence(timeout: 5))
+    }
+
+    private func targetsWorkoutsDoneCount() -> Int {
+        let readout = app.staticTexts["targets-workouts-done"]
+        XCTAssertTrue(readout.waitForExistence(timeout: 5), "Targets workouts-done readout should exist")
+        return Int(readout.label) ?? -1
     }
 
     private func startLegsWorkout() {

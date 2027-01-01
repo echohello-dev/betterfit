@@ -91,7 +91,12 @@ struct RecoveryReadTests {
         }
 
         manager.recordWorkout(Workout(
-            name: "Leg day", exercises: [WorkoutExercise(exercise: exercise("Squat", muscles: [.quads]))]
+            name: "Leg day",
+            exercises: [
+                WorkoutExercise(
+                    exercise: exercise("Squat", muscles: [.quads]),
+                    sets: [ExerciseSet(reps: 8, isCompleted: true)])
+            ]
         ))
 
         #expect(manager.getRecoveryMap().regions[.legs] == .fatigued)
