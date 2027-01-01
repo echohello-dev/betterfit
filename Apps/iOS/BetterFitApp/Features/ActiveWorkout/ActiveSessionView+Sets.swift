@@ -23,12 +23,82 @@ extension ActiveSessionView {
         }
         BFAddRow(label: "Add a set") { addSet(to: exercise) }
             .bfLedgerListRow()
+
+        ExertionRatingControl(rating: exertionBinding(for: exercise))
+            .padding(.top, BFSpacing.md)
+            .padding(.bottom, BFSpacing.xs)
+            .bfLedgerListRow()
+
+        ExerciseNoteField(
+            exerciseName: exercise.exercise.name,
+            note: noteBinding(for: exercise),
+            initiallyExpanded: false
+        )
+        .padding(.bottom, BFSpacing.sm)
+        .bfLedgerListRow()
+    }
+
+    private func setType(for we: WorkoutExercise, index: Int) -> SetType {
+        if let local = setTypes[we.id]?[index] { return local }
+        if we.sets.indices.contains(index) { return we.sets[index].setType }
+        return .normal
+    }
+
+    private func setTypeBinding(for we: WorkoutExercise, index: Int) -> Binding<SetType> {
+        Binding(
+            get: { setType(for: we, index: index) },
+            set: { next in
+                var map = setTypes[we.id] ?? [:]
+                map[index] = next
+                setTypes[we.id] = map
+                if var updatedWorkout = workout,
+                    let exIdx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }),
+                    updatedWorkout.exercises[exIdx].sets.indices.contains(index) {
+                    updatedWorkout.exercises[exIdx].sets[index].setType = next
+                    betterFit?.updateActiveWorkout(updatedWorkout)
+                    onCheckpoint?()
+                }
+            }
+        )
+    }
+
+    private func exertionBinding(for we: WorkoutExercise) -> Binding<ExertionRating?> {
+        Binding(
+            get: { exertionRatings[we.id] ?? we.exertionRating },
+            set: { next in
+                exertionRatings[we.id] = next
+                if var updatedWorkout = workout,
+                    let exIdx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
+                    updatedWorkout.exercises[exIdx].exertionRating = next
+                    betterFit?.updateActiveWorkout(updatedWorkout)
+                    onCheckpoint?()
+                }
+            }
+        )
+    }
+
+    private func noteBinding(for we: WorkoutExercise) -> Binding<String> {
+        Binding(
+            get: { exerciseNotes[we.id] ?? we.notes ?? "" },
+            set: { next in
+                exerciseNotes[we.id] = next
+                if var updatedWorkout = workout,
+                    let exIdx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
+                    let trimmed = next.trimmingCharacters(in: .whitespacesAndNewlines)
+                    updatedWorkout.exercises[exIdx].notes = trimmed.isEmpty ? nil : next
+                    betterFit?.updateActiveWorkout(updatedWorkout)
+                }
+            }
+        )
     }
 
     func setRow(we: WorkoutExercise, index: Int) -> some View {
         let logged = isSetCompleted(we: we, index: index)
         let isCurrent = index == session.setIndex && !logged
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
+            SetTypeBadgeMenu(setType: setTypeBinding(for: we, index: index), index: index)
+                .disabled(logged)
+
             Button {
                 if !logged {
                     selectSet(we: we, index: index)
@@ -41,7 +111,7 @@ extension ActiveSessionView {
                             ? BFColors.accentText(for: colorScheme)
                             : BFColors.textTertiary(for: colorScheme)
                     )
-                    .frame(width: 28, alignment: .leading)
+                    .frame(width: 24, alignment: .leading)
             }
             .buttonStyle(.plain)
 
@@ -277,7 +347,14 @@ extension ActiveSessionView {
         // Persist into workout model
         if var updatedWorkout = workout, let idx = updatedWorkout.exercises.firstIndex(where: { $0.id == we.id }) {
             var sets = updatedWorkout.exercises[idx].sets
-            let logged = ExerciseSet(reps: reps, weight: load, isCompleted: true, timestamp: Date())
+            let currentType = setType(for: we, index: index)
+            let logged = ExerciseSet(
+                reps: reps,
+                weight: load,
+                isCompleted: true,
+                timestamp: Date(),
+                setType: currentType
+            )
             if index < sets.count {
                 sets[index] = logged
             } else {

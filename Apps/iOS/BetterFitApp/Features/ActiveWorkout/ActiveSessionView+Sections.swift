@@ -74,6 +74,14 @@ extension ActiveSessionView {
                 .foregroundStyle(BFColors.textPrimary(for: colorScheme))
                 .padding(.top, 8)
 
+            if let previousLine = previousPerformanceLine(for: we) {
+                Text(previousLine)
+                    .font(BFTypography.footnote)
+                    .foregroundStyle(BFColors.textSecondary(for: colorScheme))
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("session-previous-performance")
+            }
+
             Text("Set \(currentSet) of \(total)")
                 .font(BFTypography.eyebrow)
                 .textCase(.uppercase)
@@ -166,6 +174,21 @@ extension ActiveSessionView {
         we.exercise.muscleGroups.first?.rawValue.capitalized ?? "Lift"
     }
 
+    func previousPerformanceLine(for we: WorkoutExercise) -> String? {
+        guard let history = betterFit?.getWorkoutHistory() else { return nil }
+        guard let previous = ExerciseNoteStore.previousPerformance(
+            for: we.exercise.name,
+            in: history,
+            excludingWorkoutID: workout?.id
+        ),
+            let best = previous.bestSet
+        else {
+            return nil
+        }
+        let summary = WorkoutLogFormatting.setSummary(best, unit: weightUnit)
+        return "Previous best · \(summary)"
+    }
+
     // MARK: - Rest
 
     func restBar(until deadline: Date) -> some View {
@@ -201,12 +224,21 @@ extension ActiveSessionView {
     func quickActions(_ we: WorkoutExercise, onShowExercises: @escaping () -> Void) -> some View {
         let items: [BFQuickAction] = [
             BFQuickAction(systemImage: "list.bullet", label: "Exercises", action: onShowExercises),
+            BFQuickAction(
+                systemImage: "circle.grid.cross",
+                label: "Plates",
+                accessibilityIdentifier: "session-plate-calculator"
+            ) {
+                commitFocusedField()
+                focusedField = nil
+                showPlateCalculator = true
+            },
             BFQuickAction(systemImage: "doc.on.doc", label: "Same for all sets") {
                 applyCurrentToAll(we)
             },
             BFQuickAction(systemImage: "timer", label: "Rest \(preferredRest)s") {
                 startRest()
-            },
+            }
         ]
         return BFQuickActions(items: items)
             .padding(.top, 14)

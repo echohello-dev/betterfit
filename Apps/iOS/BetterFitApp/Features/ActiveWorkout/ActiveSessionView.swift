@@ -36,7 +36,11 @@ struct ActiveSessionView: View {
     @State var startedAt = Date()
     @State var showFinish = false
     @State var showAddExercise = false
+    @State var showPlateCalculator = false
     @State var replacementID: UUID?
+    @State var setTypes: [UUID: [Int: SetType]] = [:]
+    @State var exertionRatings: [UUID: ExertionRating] = [:]
+    @State var exerciseNotes: [UUID: String] = [:]
     @State var completion: WorkoutCompletion?
     @State var heartRate: [HealthKitService.HeartRateSample] = []
     @State var heartRateUnavailable = false
@@ -214,6 +218,17 @@ struct ActiveSessionView: View {
                 addExercise(planned)
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showPlateCalculator) {
+            PlateCalculatorSheet(
+                unit: weightUnit,
+                initialWeight: weightUnit.convert(weight, from: .kg)
+            ) { appliedDisplay in
+                guard let we = current else { return }
+                let appliedKg = WeightUnitSetting.kg.convert(appliedDisplay, from: weightUnit)
+                updateSet(we: we, index: session.setIndex, load: appliedKg, reps: reps)
+            }
+            .presentationDetents([.large])
         }
     }
 }
