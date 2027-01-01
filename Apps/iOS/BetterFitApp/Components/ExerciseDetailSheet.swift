@@ -61,6 +61,15 @@ struct ExerciseDetailSheet: View {
         WeightUnitSetting(rawValue: weightUnit) ?? .lbs
     }
 
+    private func recommendationLabel(for preference: ExerciseRecommendationPreference) -> String {
+        switch preference {
+        case .normal: return "Normal"
+        case .recommendMore: return "Recommend more"
+        case .recommendLess: return "Recommend less"
+        case .neverRecommend: return "Never recommend"
+        }
+    }
+
     var body: some View {
         let hasDemo = ExerciseDemoView.hasDemo(for: exercise.displayName)
         List {
@@ -152,6 +161,21 @@ struct ExerciseDetailSheet: View {
             }
             .disabled(setRows.count <= 1)
 
+            Divider()
+            Menu("Recommendation", systemImage: "sparkles") {
+                let store = ExercisePreferenceStore()
+                let currentPref = store.preference(for: exercise.displayName)
+                ForEach(ExerciseRecommendationPreference.allCases, id: \.self) { pref in
+                    Button {
+                        store.setPreference(pref, for: exercise.displayName)
+                    } label: {
+                        Label(
+                            recommendationLabel(for: pref),
+                            systemImage: currentPref == pref ? "checkmark" : "circle"
+                        )
+                    }
+                }
+            }
             Divider()
             exerciseActions
         } label: {

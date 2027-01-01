@@ -30,6 +30,7 @@ struct WorkoutHomeView: View {
     @State var source = "suggested"
     @State var showAddExercise = false
     @State var showGym = false
+    @State var showCustomizer = false
     @State var gymProfiles: GymProfileSet
     @State var selectedExercise: PlannedExercise?
     @State var workoutPreview: WorkoutPreview?
@@ -168,6 +169,16 @@ struct WorkoutHomeView: View {
                 loadPlan()
             }
                 .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showCustomizer) {
+            WorkoutCustomizerSheet(
+                betterFit: betterFit,
+                availableEquipment: gymProfiles.active.equipment,
+                initialDuration: plannedMinutes
+            ) { generated in
+                applyGeneratedWorkout(generated)
+            }
+            .presentationDetents([.large])
         }
         .sheet(item: $selectedExercise, onDismiss: {
             if replaceTargetId != nil { showAddExercise = true }
