@@ -46,6 +46,7 @@ public class BetterFit {
     private let remoteReadLock = NSLock()
     private var remoteReads = (profile: false, streak: false)
     private var progress: WorkoutProgressJournal
+    private var remoteUploadTask: Task<Bool, Never>?
     private var remoteProgressTask: Task<Void, Never>?
 
     // MARK: - Initialization
@@ -266,19 +267,28 @@ public class BetterFit {
                 Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
+                // Preserve replacement order without blocking saves on startup reads.
+                let priorUpload = remoteUploadTask
+                let upload = Task {
+                    _ = await priorUpload?.value
+                    do {
+                        try await persistenceService.saveWorkout(workout)
+                        return true
+                    } catch {
+                        print("Workout upload failed: \(error)")
+                        return false
+                    }
+                }
+                remoteUploadTask = upload
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
-                    // Preserve replacement order, including unlogged and logged versions of one ID.
-                    do {
-                        try await persistenceService.saveWorkout(workout)
+                    if await upload.value, workout.earnsTrainingCredit {
                         remoteReadLock.withLock {
-                            if workout.earnsTrainingCredit && progress.confirmUpload(workout.id) {
+                            if progress.confirmUpload(workout.id) {
                                 socialManager.recordWorkout(date: workout.date)
                             }
                         }
-                    } catch {
-                        print("Workout upload failed: \(error)")
                     }
                     await saveRemoteProgress()
                 }
