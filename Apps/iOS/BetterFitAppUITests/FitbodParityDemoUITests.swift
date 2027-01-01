@@ -1,0 +1,104 @@
+import XCTest
+
+/// End-to-end verification and visual capture of Fitbod-parity flows:
+/// Workout Customizer, Active Session Pro Tools (Plate Calculator, Set Types, Exertion),
+/// Interactive Body Recovery Map + Manual Override, Strength Score & Trends, and Log Past Workout.
+final class FitbodParityDemoUITests: XCTestCase {
+    var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["UI_TESTING", "DEMO_MODE"]
+        app.launch()
+    }
+
+    override func tearDownWithError() throws {
+        app?.terminate()
+        app = nil
+    }
+
+    // MARK: - Full Fitbod Parity Journey
+
+    func testFitbodParityEndToEndAndCaptureDemo() throws {
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 10), "Tab bar should load")
+
+        // 1. Plan tab + Workout Customizer
+        attachScreenshot("01-plan-home")
+        let customize = app.buttons["plan-customize"]
+        XCTAssertTrue(customize.waitForExistence(timeout: 5), "Customize quick action should exist")
+        customize.tap()
+        XCTAssertTrue(app.staticTexts["Customize workout"].waitForExistence(timeout: 5))
+        attachScreenshot("02-workout-customizer")
+        app.buttons["Cancel"].tap()
+
+        // 2. Active Workout Pro Tools (Plate Calculator, Set Types, Exertion)
+        let startButton = app.buttons["Start workout"]
+        XCTAssertTrue(startButton.waitForExistence(timeout: 5))
+        startButton.tap()
+        XCTAssertTrue(app.buttons["session-primary-action"].waitForExistence(timeout: 8))
+        attachScreenshot("03-active-workout-pro-tools")
+
+        let plateButton = app.buttons["session-plate-calculator"]
+        XCTAssertTrue(plateButton.waitForExistence(timeout: 5), "Plate calculator action should exist")
+        plateButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["plate-calculator-sheet"].waitForExistence(timeout: 5))
+        attachScreenshot("04-plate-calculator")
+        app.buttons["Close"].tap()
+
+        // Close active session back to plan
+        let backToPlan = app.buttons["Back to plan"]
+        if backToPlan.waitForExistence(timeout: 3) {
+            backToPlan.tap()
+        }
+
+        // 3. Body Recovery Map + Manual Override
+        tabBar.buttons["Body"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["recovery-body-map"].waitForExistence(timeout: 5))
+        attachScreenshot("05-recovery-body-map")
+
+        let chestRow = app.buttons["recovery-row-chest"]
+        for _ in 0..<4 where !chestRow.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(chestRow.waitForExistence(timeout: 5))
+        chestRow.tap()
+        XCTAssertTrue(app.sliders["recovery-override-slider"].waitForExistence(timeout: 5))
+        attachScreenshot("06-recovery-manual-override")
+        app.buttons["Cancel"].tap()
+
+        // 4. Log tab + Log Past Workout -> populates real Strength Score & Trends
+        tabBar.buttons["Log"].tap()
+        let addPast = app.buttons["Log a past workout"]
+        for _ in 0..<4 where !addPast.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(addPast.waitForExistence(timeout: 5))
+        addPast.tap()
+        XCTAssertTrue(app.staticTexts["Log Past Workout"].waitForExistence(timeout: 5))
+        attachScreenshot("07-log-past-workout")
+        app.buttons["log-past-save"].tap()
+        XCTAssertFalse(app.staticTexts["Log Past Workout"].waitForExistence(timeout: 3))
+
+        // 5. Targets tab -> Strength Score & Real Trends Charts
+        tabBar.buttons["Targets"].tap()
+        let openTrends = app.descendants(matching: .any)["targets-open-trends"]
+        for _ in 0..<5 where !openTrends.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(openTrends.waitForExistence(timeout: 5))
+        openTrends.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["trends-view"].waitForExistence(timeout: 5))
+        attachScreenshot("08-strength-score-trends")
+    }
+
+    // MARK: - Helpers
+
+    private func attachScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
