@@ -75,14 +75,16 @@ struct WorkoutLogDetailView: View {
                     items: [
                         BFSpecItem(
                             value: WorkoutLogFormatting.sessionDuration(workout.validDuration) ?? "—",
-                            label: "Duration"
+                            label: "Duration",
+                            accessibilityIdentifier: "workout-detail-duration"
                         ),
                         BFSpecItem(
                             value: WorkoutLogFormatting.compactVolume(
                                 kilograms: completedVolumeKg,
                                 unit: weightUnit
                             ) ?? "—",
-                            label: "Volume \(weightUnit.rawValue)"
+                            label: "Volume \(weightUnit.rawValue)",
+                            accessibilityIdentifier: "workout-detail-volume"
                         ),
                         BFSpecItem(
                             value: "\(completedSetCount)",
@@ -92,7 +94,6 @@ struct WorkoutLogDetailView: View {
                     ink: BFColors.identityInk
                 )
                 .padding(.top, 10)
-                .accessibilityIdentifier("workout-detail-stats")
 
                 if let sessionNote {
                     Text(sessionNote)

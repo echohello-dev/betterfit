@@ -16,12 +16,32 @@ final class SupabaseStub: @unchecked Sendable {
     func loseProfileReply(_ enabled: Bool) { lock.withLock { dropProfileReply = enabled } }
 
     private var failingTables: Set<String> = []
+    private var disconnectedTables: Set<String> = []
+    private var heldTable: String?
+    private let capturedRead = DispatchSemaphore(value: 0)
+    private let releasedRead = DispatchSemaphore(value: 0)
     let host = "\(UUID().uuidString.lowercased()).invalid"
 
     init() { StubProtocol.register(self, host: host) }
 
     func useLegacySchema(_ enabled: Bool) { lock.withLock { legacySchema = enabled } }
     func fail(_ tables: String...) { lock.withLock { failingTables = Set(tables) } }
+    func disconnect(_ tables: String...) { lock.withLock { disconnectedTables = Set(tables) } }
+    fileprivate func isDisconnected(_ table: String) -> Bool { lock.withLock { disconnectedTables.contains(table) } }
+    func holdNextRead(_ table: String) { lock.withLock { heldTable = table } }
+    func waitForRead() -> Bool { capturedRead.wait(timeout: .now() + 5) == .success }
+    func resumeHeldRead() { releasedRead.signal() }
+
+    fileprivate func waitBeforeDelivery(_ request: URLRequest) {
+        let held = lock.withLock {
+            guard request.httpMethod == "GET", heldTable == request.url?.lastPathComponent else { return false }
+            heldTable = nil
+            return true
+        }
+        guard held else { return }
+        capturedRead.signal()
+        _ = releasedRead.wait(timeout: .now() + 5)
+    }
     func recover() { lock.withLock { failingTables = [] } }
     func rows(_ table: String) -> [[String: Any]] { lock.withLock { tables[table] ?? [] } }
     func insert(_ row: [String: Any], into table: String) {
@@ -177,7 +197,12 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
         }
         let url = request.url!
         let stub = Self.lock.withLock { Self.stubs[url.host!] }!
+        if stub.isDisconnected(url.lastPathComponent == "credit_workouts" ? "user_profiles" : url.lastPathComponent) {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let (status, data) = stub.respond(to: request, body: body)
+        stub.waitBeforeDelivery(request)
         let response = HTTPURLResponse(
             url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

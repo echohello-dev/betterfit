@@ -236,15 +236,16 @@ public class BetterFit {
     /// - Parameters:
     ///   - workout: The completed workout
     ///   - saveToHealthKit: Whether to save the workout to Apple Health (default: true, set to false for demo data)
+    ///   - workoutDraftScope: Optional checkpoint scope requiring protection until its draft is cleared.
     @discardableResult
     public func completeWorkout(
-        _ workout: Workout, saveToHealthKit: Bool = true
+        _ workout: Workout, saveToHealthKit: Bool = true, workoutDraftScope: String? = nil
     ) -> Bool {
         let cloud = persistenceService as? SupabasePersistenceService
         let history: [Workout]
         let action: Workout.CompletionAction
         do {
-            (history, action) = try recordCompletion(workout)
+            (history, action) = try recordCompletion(workout, scope: workoutDraftScope)
         } catch {
             return false
         }
@@ -481,13 +482,13 @@ extension BetterFit {
         return upload
     }
 
-    private func recordCompletion(_ workout: Workout) throws -> ([Workout], Workout.CompletionAction) {
+    private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
         // A stale draft must never erase the logged sets that establish prior credit.
         return try withWorkoutHistory { currentWorkouts in
             let action = workout.completionAction(in: currentWorkouts)
             if action != .ignoreStale {
                 try (persistenceService as? SupabasePersistenceService)?.stage(
-                    workout, firstCredit: action == .firstCredit
+                    workout, workoutDraftScope: scope, firstCredit: action == .firstCredit
                 )
                 try (persistenceService as? LocalPersistenceService)?.saveWorkoutSynchronously(workout)
                 currentWorkouts.removeAll { $0.id == workout.id }

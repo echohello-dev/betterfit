@@ -18,6 +18,7 @@ struct ActiveSessionView: View {
     var healthKitManager: HealthKitManager?
     let onEnd: () -> Void
     var onFinishedSummary: ((WorkoutSummaryData) -> Void)? = nil
+    var onCheckpoint: (() -> Void)? = nil
 
     @State var weight: Double = 60
     @State var reps: Int = 8
