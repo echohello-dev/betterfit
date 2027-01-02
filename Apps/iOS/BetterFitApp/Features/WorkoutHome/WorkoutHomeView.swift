@@ -146,6 +146,10 @@ struct WorkoutHomeView: View {
             topBar
         }
         .onAppear(perform: loadPlan)
+        .onReceive(NotificationCenter.default.publisher(for: BetterFit.historyDidChangeNotification)) { event in
+            guard event.object as? BetterFit === betterFit else { return }
+            historyRevision += 1
+        }
         .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { _ in
             historyRevision += 1
         }

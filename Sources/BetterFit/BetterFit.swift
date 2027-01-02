@@ -47,6 +47,7 @@ public class BetterFit {
     private let remoteReadLock = NSLock()
     private var remoteReads = (profile: false, streak: false)
     private var progress: WorkoutProgressJournal
+    private var customUploadTask: Task<Void, Error>?
     private var remoteProgressTask: Task<Void, Never>?
 
     // MARK: - Initialization
@@ -282,6 +283,8 @@ public class BetterFit {
                 Task { _ = await healthKitService.saveWorkout(workout) }
             }
             remoteReadLock.withLock {
+                // Custom stores have no staged copy. Start saves independently of hydration.
+                let customUpload = cloud == nil ? enqueueCustomUpload(workout) : nil
                 let previous = remoteProgressTask
                 remoteProgressTask = Task {
                     await previous?.value
@@ -289,12 +292,12 @@ public class BetterFit {
                     do {
                         if let cloud {
                             try await cloud.upload(workout)
-                        } else {
-                            try await persistenceService.saveWorkout(workout)
+                        } else if let customUpload {
+                            try await customUpload.value
                         }
                         confirmUploadedWorkout(workout)
                     } catch {
-                        // The scoped pending workout remains available for the next launch.
+                        // Supabase keeps a scoped pending copy. Custom stores own their retry policy.
                     }
                     await saveRemoteProgress()
                 }
@@ -468,6 +471,17 @@ public class BetterFit {
 // MARK: - Workout history
 
 extension BetterFit {
+    // Called under remoteReadLock to preserve same-ID replacement order.
+    private func enqueueCustomUpload(_ workout: Workout) -> Task<Void, Error> {
+        let previous = customUploadTask
+        let upload = Task { [persistenceService] in
+            _ = await previous?.result
+            try await persistenceService.saveWorkout(workout)
+        }
+        customUploadTask = upload
+        return upload
+    }
+
     private func recordCompletion(_ workout: Workout, scope: String?) throws -> ([Workout], Workout.CompletionAction) {
         // A stale draft must never erase the logged sets that establish prior credit.
         return try withWorkoutHistory { currentWorkouts in

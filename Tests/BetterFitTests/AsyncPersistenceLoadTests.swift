@@ -235,6 +235,27 @@ struct AsyncPersistenceLoadTests {
         #expect(relaunched.socialManager.getLongestStreak() == 20)
     }
 
+    @Test func customUploadStartsBeforeStartupHistoryReturns() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let gate = AsyncStream<Void>.makeStream()
+        store.startupGate = gate.stream
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            store.saved.continuation.finish()
+        }
+        let app = BetterFit(persistenceService: store)
+        let workout = remoteWorkout()
+        #expect(app.completeWorkout(workout, saveToHealthKit: false))
+        let saved = await store.saved.stream.first { _ in true }
+        timeout.cancel()
+        gate.continuation.finish()
+        #expect(saved == workout.id)
+        await app.initialLoad?.value
+    }
+
     private func remoteWorkout() -> Workout {
         let bench = Exercise(
             name: "Bench Press",
@@ -432,6 +453,7 @@ struct AsyncPersistenceLoadTests {
         var progressAccountID: UUID? { profileID }
         var progressRoot: URL?
         var failure: String?
+        var startupGate: AsyncStream<Void>?
         private var workouts: [Workout]
         private let lock = NSLock()
         let saved = AsyncStream<UUID>.makeStream()
@@ -474,7 +496,8 @@ struct AsyncPersistenceLoadTests {
             if failure == "uploadReplyLost" { throw URLError(.timedOut) }
         }
         func getWorkouts() async throws -> [Workout] {
-            lock.withLock { workouts }
+            if let startupGate { for await _ in startupGate { break } }
+            return lock.withLock { workouts }
         }
         func getWorkouts(from startDate: Date, to endDate: Date) async throws -> [Workout] {
             lock.withLock { workouts }
