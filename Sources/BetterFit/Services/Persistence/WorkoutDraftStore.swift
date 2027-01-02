@@ -72,6 +72,7 @@ public struct WorkoutDraftStore {
         fetchHistory: () async throws -> [Workout]
     ) async throws -> WorkoutDraft? {
         try Task.checkCancellation()
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         var completedIDs = try localCompletedWorkoutIDs()
         guard try load(completedWorkoutIDs: completedIDs) != nil else { return nil }
         do {

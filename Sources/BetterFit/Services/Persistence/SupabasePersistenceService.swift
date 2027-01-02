@@ -540,8 +540,8 @@ extension SupabasePersistenceService {
         guard try getCurrentUserId() == userID else { throw PersistenceError.notAuthenticated }
         try Self.fileLock.withLock {
             for file in try pendingFiles() {
-                var stored = try readPending(file)
-                guard stored.draftScope == draftScope else { continue }
+                // Cleanup must leave unreadable uploads intact for recovery.
+                guard var stored = try? readPending(file), stored.draftScope == draftScope else { continue }
                 stored.draftScope = nil
                 try JSONEncoder().encode(stored).write(to: file, options: .atomic)
             }

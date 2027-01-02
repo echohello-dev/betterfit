@@ -477,6 +477,35 @@ extension WorkoutDraftRestorationTests {
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
 
+    func testUnreadablePendingUploadBlocksOnlyAnExistingDraft() async throws {
+        let stub = SupabaseStub()
+        let cloud = try await service(stub)
+        let directory = root.appendingPathComponent("BetterFit/Pending/\(owner)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(UUID().uuidString)
+        let bytes = Data("unreadable".utf8)
+        try bytes.write(to: file)
+        stub.disconnect("workouts")
+
+        let absent = try await restore(cloud)
+        XCTAssertNil(absent)
+        let saved = draft
+        try store.save(saved)
+        do {
+            _ = try await restore(cloud)
+            XCTFail("Cannot resume without readable completion evidence")
+        } catch {
+            XCTAssertTrue(error is DecodingError)
+        }
+        XCTAssertEqual(try store.load(), saved)
+
+        try store.clear()
+        try cloud.acknowledgeWorkoutDraftCleared(for: owner, draftScope: scope)
+        let discarded = try await restore(cloud)
+        XCTAssertNil(discarded)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
     func testCorruptCompletionEvidenceBlocksOfflineResumeWithoutDiscardingDraft() async throws {
         let stub = SupabaseStub()
         let cloud = try await service(stub)
