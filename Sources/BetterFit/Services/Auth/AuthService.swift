@@ -2,6 +2,9 @@
 import Combine
 #endif
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Supabase
 
 #if canImport(AuthenticationServices)
