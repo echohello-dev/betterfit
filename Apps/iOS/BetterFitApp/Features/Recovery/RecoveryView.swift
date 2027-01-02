@@ -10,6 +10,7 @@ struct RecoveryView: View {
 
     @State private var map: BodyMapRecovery = .init()
     @State private var overrideTarget: RecoveryOverrideTarget?
+    @AppStorage("recovery.mapMode") private var mapMode: RecoveryMapMode = .flat
 
     private var regions: [(region: BodyRegion, status: RecoveryStatus, percent: Int)] {
         BodyRegion.allCases
@@ -49,10 +50,14 @@ struct RecoveryView: View {
                     note: recoveryNote
                 )
 
-                RecoveryBodyMap(regions: map.regions)
-                    .frame(height: 240)
-                    .frame(maxWidth: .infinity)
+                mapModeToggle
                     .padding(.top, BFSpacing.xl)
+
+                bodyMap
+                    .frame(height: 280)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, BFSpacing.md)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("recovery-body-map")
 
                 spectrumStrip
@@ -108,6 +113,47 @@ struct RecoveryView: View {
                 refresh()
             }
         }
+    }
+
+    // MARK: - Body Map
+
+    private var mapModeToggle: some View {
+        HStack(spacing: BFSpacing.md) {
+            Text(mapMode == .flat ? "Front · Back" : "Drag to rotate")
+                .font(BFTypography.eyebrow)
+                .textCase(.uppercase)
+                .tracking(BFTypography.labelTracking)
+                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+
+            Spacer(minLength: 0)
+
+            Picker("Body map style", selection: $mapMode) {
+                ForEach(RecoveryMapMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 112)
+            .accessibilityIdentifier("recovery-map-mode")
+        }
+    }
+
+    @ViewBuilder
+    private var bodyMap: some View {
+        switch mapMode {
+        case .flat:
+            RecoveryBodyMap(
+                regions: map.regions,
+                highlightedRegion: overrideTarget?.region,
+                onSelectRegion: selectRegion
+            )
+        case .model:
+            RecoveryBodyMap3D(regions: map.regions, onSelectRegion: selectRegion)
+        }
+    }
+
+    private func selectRegion(_ region: BodyRegion) {
+        overrideTarget = RecoveryOverrideTarget(region: region)
     }
 
     // MARK: - Spectrum
@@ -206,7 +252,10 @@ struct RecoveryView: View {
     }
 
     private func refresh() {
-        map = betterFit.bodyMapManager.getRecoveryMap()
+        let latest = betterFit.bodyMapManager.getRecoveryMap()
+        withAnimation(.easeInOut(duration: 0.35)) {
+            map = latest
+        }
     }
 
     private func regionName(_ region: BodyRegion) -> String {
@@ -234,9 +283,25 @@ struct RecoveryView: View {
     }
 }
 
+// MARK: - Supporting Types
+
 private struct RecoveryOverrideTarget: Identifiable {
     let region: BodyRegion
     var id: String { region.rawValue }
+}
+
+private enum RecoveryMapMode: String, CaseIterable, Identifiable {
+    case flat
+    case model
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .flat: return "2D"
+        case .model: return "3D"
+        }
+    }
 }
 
 #Preview {
