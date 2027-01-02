@@ -74,7 +74,7 @@ test('profile settings show and toggle lb/kg units', async ({ device, screen }) 
 
   await screen.getByRole('button', { name: 'Settings', exact: true }).tap();
   await expect(screen.getByTestId('settings-sheet')).toBeVisible();
-  await expect(screen.getByText('Units')).toBeVisible();
+  await expect(screen.getByText('UNITS')).toBeVisible();
 
   const pounds = screen.getByRole('button').filter({ hasText: 'Pounds (lb)' });
   const kilograms = screen.getByRole('button').filter({ hasText: 'Kilograms (kg)' });
