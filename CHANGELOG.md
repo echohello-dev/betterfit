@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.13.0](https://github.com/echohello-dev/betterfit/compare/v1.12.0...v1.13.0) (2027-01-02)
+
+
+### Features
+
+* Fitbod feature parity, Sign in with Apple & account lifecycle ([#172](https://github.com/echohello-dev/betterfit/issues/172)) ([e4af629](https://github.com/echohello-dev/betterfit/commit/e4af6296899b6036b159e6914dde7e27861e8bf9))
+* **ios:** rebuild guided onboarding flow and plan/duration setup ([#160](https://github.com/echohello-dev/betterfit/issues/160)) ([91520c5](https://github.com/echohello-dev/betterfit/commit/91520c58126c9da4c1e04eab4c0ec8db9841820e))
+
+
+### Bug Fixes
+
+* give training credit only for logged sets ([#166](https://github.com/echohello-dev/betterfit/issues/166)) ([e16bfb8](https://github.com/echohello-dev/betterfit/commit/e16bfb8b1b3363ed6d4dcd707f6e34af02d7deb9))
+* **ios:** preserve workout values for invalid set input ([#157](https://github.com/echohello-dev/betterfit/issues/157)) ([697f35b](https://github.com/echohello-dev/betterfit/commit/697f35beef7d5222b5350ff68cb5a8e94421d45b))
+* **ios:** select an installed iPhone for UI tests ([#161](https://github.com/echohello-dev/betterfit/issues/161)) ([b35948c](https://github.com/echohello-dev/betterfit/commit/b35948c8e383d03115a570d9a83b5648eacc3d06))
+* **ios:** show real training data on Workout Home and Profile ([#167](https://github.com/echohello-dev/betterfit/issues/167)) ([2e842d5](https://github.com/echohello-dev/betterfit/commit/2e842d592e01dc0b917d3dc5edba1b9d50be5c8d))
+* **ios:** show saved workout details and count only logged sets ([#163](https://github.com/echohello-dev/betterfit/issues/163)) ([7193ab9](https://github.com/echohello-dev/betterfit/commit/7193ab980fbe1cdfc6eadc39b25a065feb4a7751))
+* retain signed-in workouts and isolate account history ([#170](https://github.com/echohello-dev/betterfit/issues/170)) ([c5a5fea](https://github.com/echohello-dev/betterfit/commit/c5a5feafc3400834a3abecde404035c78a735f87))
+* **workout:** restore unfinished sessions after relaunch ([#169](https://github.com/echohello-dev/betterfit/issues/169)) ([4d7290e](https://github.com/echohello-dev/betterfit/commit/4d7290e8ba4bb553b959924232e6a0ca3a1dc7a5))
+
 ## [1.12.0](https://github.com/echohello-dev/betterfit/compare/v1.11.2...v1.12.0) (2026-12-09)
 
 
