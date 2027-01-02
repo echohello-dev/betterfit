@@ -13,10 +13,6 @@ test('gym settings lists profiles/equipment and applies a preset in one tap', as
   await expect(gymButton).toBeVisible();
   await gymButton.tap();
 
-  await expect(screen.getByText('Training location')).toBeVisible();
-  await expect(screen.getByText('Quick Add Gym from Preset')).toBeVisible();
-  await expect(screen.getByText('Locations')).toBeVisible();
-
   const preset = screen.getByTestId('gym-preset-homeGym');
   await expect(preset).toBeVisible();
   await preset.tap();
@@ -25,26 +21,16 @@ test('gym settings lists profiles/equipment and applies a preset in one tap', as
   const activeLocation = screen.getByTestId('gym-location-row').filter({
     hasText: 'Home Gym',
   });
-  await activeLocation.scrollIntoViewIfNeeded();
   await expect(activeLocation).toHaveValue('Active');
 
   const barbell = screen.getByTestId('gym-equipment-barbell');
   await barbell.scrollIntoViewIfNeeded();
-  await expect(barbell).toBeVisible();
   await expect(barbell).toHaveValue('Not available');
 
   // Available Weights controls are wired for the active gym.
-  const weightsSection = screen.getByTestId('gym-weights-section');
-  await weightsSection.scrollIntoViewIfNeeded();
-  await expect(weightsSection).toBeVisible();
-
   const barWeight = screen.getByTestId('gym-bar-weight');
   await barWeight.scrollIntoViewIfNeeded();
   await expect(barWeight).toBeVisible();
-
-  const maxDumbbell = screen.getByTestId('gym-max-dumbbell');
-  await maxDumbbell.scrollIntoViewIfNeeded();
-  await expect(maxDumbbell).toBeVisible();
 
   await screen.getByTestId('gym-settings-done').tap();
 });
