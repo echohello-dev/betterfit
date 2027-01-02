@@ -235,27 +235,6 @@ struct AsyncPersistenceLoadTests {
         #expect(relaunched.socialManager.getLongestStreak() == 20)
     }
 
-    @Test func customUploadStartsBeforeStartupHistoryReturns() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
-        store.progressRoot = root
-        let gate = AsyncStream<Void>.makeStream()
-        store.startupGate = gate.stream
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(5))
-            store.saved.continuation.finish()
-        }
-        let app = BetterFit(persistenceService: store)
-        let workout = remoteWorkout()
-        #expect(app.completeWorkout(workout, saveToHealthKit: false))
-        let saved = await store.saved.stream.first { _ in true }
-        timeout.cancel()
-        gate.continuation.finish()
-        #expect(saved == workout.id)
-        await app.initialLoad?.value
-    }
-
     private func remoteWorkout() -> Workout {
         let bench = Exercise(
             name: "Bench Press",
@@ -704,5 +683,29 @@ extension AsyncPersistenceLoadTests {
             #expect(instance.bodyMapManager.getRecoveryStatus(for: .chest) == .fatigued)
             #expect(instance.bodyMapManager.getRecoveryStatus(for: .back) == .fatigued)
         }
+    }
+}
+// MARK: - Custom persistence
+
+extension AsyncPersistenceLoadTests {
+    @Test func customUploadStartsBeforeStartupHistoryReturns() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PartialPersistenceService(workouts: [], hasSavedStreak: true, hasProfile: true)
+        store.progressRoot = root
+        let gate = AsyncStream<Void>.makeStream()
+        store.startupGate = gate.stream
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            store.saved.continuation.finish()
+        }
+        let app = BetterFit(persistenceService: store)
+        let workout = remoteWorkout()
+        #expect(app.completeWorkout(workout, saveToHealthKit: false))
+        let saved = await store.saved.stream.first { _ in true }
+        timeout.cancel()
+        gate.continuation.finish()
+        #expect(saved == workout.id)
+        await app.initialLoad?.value
     }
 }

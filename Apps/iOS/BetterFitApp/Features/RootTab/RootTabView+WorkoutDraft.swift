@@ -99,7 +99,7 @@ extension RootTabView {
             )
             guard !Task.isCancelled, loadedDraftScope == scope, draftScope == scope else { return }
             guard let draft = restored else {
-                try acknowledgeClearedDraft(scope: scope)
+                acknowledgeClearedDraft(scope: scope)
                 hasUnrestoredDraft = false
                 sessionStorageError = nil
                 return
@@ -159,16 +159,17 @@ extension RootTabView {
         NotificationCenter.default.post(name: .workoutCompleted, object: nil)
         do {
             try store?.clear()
-            try acknowledgeClearedDraft(scope: draftScope)
+            acknowledgeClearedDraft(scope: draftScope)
         } catch {
             sessionStorageError = "Your workout was saved, but its recovery checkpoint could not be removed."
         }
     }
 
-    func acknowledgeClearedDraft(scope: String?) throws {
+    func acknowledgeClearedDraft(scope: String?) {
         guard let scope, let cloud = betterFit.persistenceService as? SupabasePersistenceService else { return }
-        guard let user else { throw SupabasePersistenceService.PersistenceError.notAuthenticated }
-        try cloud.acknowledgeWorkoutDraftCleared(for: user.id, draftScope: scope)
+        // Once the checkpoint is absent, marker cleanup can retry on the next launch.
+        guard let user else { return }
+        try? cloud.acknowledgeWorkoutDraftCleared(for: user.id, draftScope: scope)
     }
 }
 
