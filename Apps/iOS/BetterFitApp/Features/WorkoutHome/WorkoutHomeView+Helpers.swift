@@ -30,6 +30,27 @@ extension WorkoutHomeView {
         persistExercises(targetDurationMinutes: planManager?.configuredDurationMinutes)
     }
 
+    func applyGeneratedWorkout(_ generated: GeneratedWorkoutPlan) {
+        let converted = Workout(
+            name: generated.title,
+            exercises: generated.exercises,
+            duration: TimeInterval(generated.estimatedDurationMinutes * 60)
+        ).toPlannedExercises()
+        BFSupersetStore.shared.reset()
+        let idMap = Dictionary(
+            uniqueKeysWithValues: zip(generated.exercises.map(\.id), converted.map(\.id))
+        )
+        for (firstID, secondID) in generated.supersetPairs {
+            if let mappedFirst = idMap[firstID], let mappedSecond = idMap[secondID] {
+                BFSupersetStore.shared.link(mappedFirst, mappedSecond)
+            }
+        }
+        exercises = converted
+        sessionName = generated.title
+        workoutType = workoutTypeMatching(generated.title)
+        persistExercises(targetDurationMinutes: generated.estimatedDurationMinutes)
+    }
+
     func workoutTypeMatching(_ name: String) -> WorkoutType? {
         let lowered = name.lowercased()
         if lowered.contains("pull") { return .pull }

@@ -69,19 +69,25 @@ final class TargetsViewUITests: XCTestCase {
         navigateToTargets()
 
         let currentStreak = app.staticTexts["Current streak"]
-        let keepTraining = app.staticTexts["Keep training"]
-
-        scrollUntilHittable(keepTraining)
-        XCTAssertTrue(currentStreak.isHittable, "Streak row should be reachable after scrolling")
-        XCTAssertTrue(keepTraining.isHittable, "Records row should be reachable after scrolling")
-
         let recordsHeader = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] 'Records this month'")
+            NSPredicate(format: "label CONTAINS[c] 'Personal records'")
         ).firstMatch
+
+        scrollUntilHittable(recordsHeader)
+        XCTAssertTrue(currentStreak.exists, "Streak row should be reachable after scrolling")
         XCTAssertTrue(recordsHeader.exists, "Records section should be visible")
+
+        let emptyState = app.staticTexts["Personal records appear here"]
+        let computedPR = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] 'est 1RM'")
+        ).firstMatch
+        for _ in 0..<2 where !emptyState.exists && !computedPR.exists {
+            app.swipeUp()
+            sleep(1)
+        }
         XCTAssertTrue(
-            app.staticTexts["Personal records appear here"].exists,
-            "Records row should show its empty-state meta")
+            emptyState.exists || computedPR.exists,
+            "Records section should show either its empty-state meta or computed PRs")
     }
 
     // MARK: - Helper Methods

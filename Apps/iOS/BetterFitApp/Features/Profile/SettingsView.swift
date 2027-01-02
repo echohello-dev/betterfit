@@ -1,4 +1,5 @@
 import BetterFit
+import HealthKit
 import SwiftUI
 
 // MARK: - Settings Sheet
@@ -7,7 +8,8 @@ import SwiftUI
 // `Settings` row, opens as a sheet. Sections:
 //   - Units (lb / kg) — persisted via WeightUnitSetting
 //   - Notifications (workout reminders)
-//   - Account (sign out, delete) — only when handlers are provided
+//   - Apple Health (sync information)
+//   - Account (sign-in method, sign out, delete)
 //   - About (version, build, feedback)
 
 struct SettingsView: View {
@@ -48,7 +50,8 @@ struct SettingsView: View {
                 VStack(spacing: BFSpacing.lg) {
                     unitsSection
                     notificationsSection
-                    accountSection
+                    appleHealthSection
+                    SettingsAccountSection(onSignOut: onSignOut, onDeleteAccount: onDeleteAccount)
                     aboutSection
                 }
                 .padding(.horizontal, BFSpacing.lg)
@@ -114,53 +117,20 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private var accountSection: some View {
-        if onSignOut != nil || onDeleteAccount != nil {
-            SettingsSection(
-                title: "Account",
-                systemImage: "person.crop.circle",
-                tint: BFColors.accent
-            ) {
-                VStack(spacing: 0) {
-                    if let onSignOut {
-                        Button(role: .destructive) {
-                            onSignOut()
-                            dismiss()
-                        } label: {
-                            SettingsRowContent(
-                                title: "Sign Out",
-                                subtitle: "Sign out of this account on this device",
-                                trailing: AnyView(
-                                    Image(systemName: "arrow.right.square")
-                                        .font(.body)
-                                        .foregroundStyle(BFColors.textTertiary(for: colorScheme))
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings-sign-out")
-                    }
-                    if let onDeleteAccount {
-                        if onSignOut != nil { SettingsDivider() }
-                        Button(role: .destructive) {
-                            onDeleteAccount()
-                        } label: {
-                            SettingsRowContent(
-                                title: "Delete Account",
-                                subtitle: "Permanently remove your account and data",
-                                trailing: AnyView(
-                                    Image(systemName: "trash")
-                                        .font(.body)
-                                        .foregroundStyle(BFColors.danger)
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings-delete-account")
-                    }
-                }
-            }
+    private var appleHealthSection: some View {
+        SettingsSection(
+            title: "Apple Health",
+            systemImage: "heart.fill",
+            tint: BFColors.accent
+        ) {
+            SettingsStaticRow(
+                title: "Health data",
+                subtitle: "Heart rate and activity are read once you allow access. "
+                    + "Manage access in the Health app.",
+                value: HKHealthStore.isHealthDataAvailable() ? "Available" : "Unavailable"
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("settings-apple-health")
         }
     }
 
@@ -326,6 +296,7 @@ struct SettingsRadioRow: View {
 /// Static read-only row (e.g. Version: 1.0.0).
 struct SettingsStaticRow: View {
     let title: String
+    var subtitle: String?
     let value: String
 
     @Environment(\.colorScheme) private var colorScheme
@@ -333,6 +304,7 @@ struct SettingsStaticRow: View {
     var body: some View {
         SettingsRowContent(
             title: title,
+            subtitle: subtitle,
             trailing: AnyView(
                 Text(value)
                     .font(BFTypography.subheadline)

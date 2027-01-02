@@ -65,6 +65,13 @@ extension WorkoutHomeView {
             ) {
                 showGym = true
             },
+            BFQuickAction(
+                systemImage: "slider.horizontal.3",
+                label: "Customize",
+                accessibilityIdentifier: "plan-customize"
+            ) {
+                showCustomizer = true
+            },
             BFQuickAction(systemImage: "arrow.left.arrow.right", label: "Swap session") {
                 cycleSession()
             }

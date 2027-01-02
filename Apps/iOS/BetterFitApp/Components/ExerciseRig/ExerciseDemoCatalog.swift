@@ -3,7 +3,10 @@ import Foundation
 // MARK: - Display Modes
 
 enum ExerciseDemoStyle: String, CaseIterable, Identifiable {
-    case ink, toon, generated
+    case ink
+    case toon
+    case model3D = "3d"
+    case generated
 
     static let storageKey = "betterfit.exerciseDemoStyle"
     var id: String { rawValue }
@@ -12,6 +15,7 @@ enum ExerciseDemoStyle: String, CaseIterable, Identifiable {
         switch self {
         case .ink: return "Ink illustration"
         case .toon: return "Cel shaded"
+        case .model3D: return "3D Model"
         case .generated: return "Generated video"
         }
     }
@@ -20,6 +24,7 @@ enum ExerciseDemoStyle: String, CaseIterable, Identifiable {
         switch self {
         case .ink: return "INK"
         case .toon: return "CEL SHADED"
+        case .model3D: return "3D"
         case .generated: return "VIDEO"
         }
     }
@@ -33,6 +38,7 @@ struct ExerciseDemoEntry: Decodable {
     let generated: String?
 
     func videoURL(style: ExerciseDemoStyle, dark: Bool = false, bundle: Bundle = .main) -> URL? {
+        if style == .model3D { return nil }
         if style == .generated {
             guard let generated else { return nil }
             return bundle.url(forResource: "generated-\(slug)", withExtension: "mp4")
@@ -44,7 +50,8 @@ struct ExerciseDemoEntry: Decodable {
     }
 
     func posterURL(style: ExerciseDemoStyle, dark: Bool = false, bundle: Bundle = .main) -> URL? {
-        rigURL(style: style, dark: dark, fileExtension: "jpg", bundle: bundle)
+        if style == .model3D { return nil }
+        return rigURL(style: style, dark: dark, fileExtension: "jpg", bundle: bundle)
     }
 
     private func rigURL(style: ExerciseDemoStyle, dark: Bool, fileExtension: String, bundle: Bundle) -> URL? {

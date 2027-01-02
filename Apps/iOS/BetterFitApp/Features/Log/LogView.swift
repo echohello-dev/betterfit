@@ -105,8 +105,10 @@ struct LogView: View {
             }
         }
         .sheet(isPresented: $showAddPast) {
-            Text("Log a past workout")
-                .presentationDetents([.medium])
+            LogPastWorkoutSheet(betterFit: betterFit, theme: theme) {
+                refreshHistory()
+            }
+            .presentationDetents([.large])
         }
         .onAppear {
             refreshHistory()

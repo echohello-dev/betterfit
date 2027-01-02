@@ -5,6 +5,7 @@ import SwiftUI
 
 struct TargetsView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(WeightUnitSetting.storageKey) private var weightUnitRaw = WeightUnitSetting.lbs.rawValue
     let betterFit: BetterFit
     let theme: AppTheme
     var planManager: WorkoutPlanManager?
@@ -12,6 +13,10 @@ struct TargetsView: View {
     @State private var history: [Workout]?
     @State private var loadedStreakCurrent: Int?
     @State private var loadedStreakBest: Int?
+
+    private var weightUnit: WeightUnitSetting {
+        WeightUnitSetting(rawValue: weightUnitRaw) ?? .lbs
+    }
 
     // MARK: - Data
 
@@ -142,6 +147,16 @@ struct TargetsView: View {
                         }
                     }
 
+                    BFSectionRule(label: "Strength & Trends")
+                    NavigationLink {
+                        TrendsView(theme: theme, betterFit: betterFit)
+                    } label: {
+                        StrengthScoreCard(workouts: currentHistory, theme: theme)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("targets-open-trends")
+                    .padding(.vertical, BFSpacing.sm)
+
                     BFSectionRule(label: "Streak")
                     BFLedgerRow(
                         systemImage: "flame.fill",
@@ -151,14 +166,7 @@ struct TargetsView: View {
                         BFLedgerTrailing(value: "\(streakCurrent) days")
                     }
 
-                    BFSectionRule(label: "Records this month")
-                    BFLedgerRow(
-                        systemImage: "medal.fill",
-                        title: "Keep training",
-                        meta: "Personal records appear here"
-                    ) {
-                        EmptyView()
-                    }
+                    recordsSection
                 }
                 .padding(.horizontal, BFSpacing.pageHorizontal)
                 .padding(.bottom, 110)
@@ -188,6 +196,39 @@ struct TargetsView: View {
         history = betterFit.getWorkoutHistory()
         loadedStreakCurrent = betterFit.socialManager.getCurrentStreak()
         loadedStreakBest = betterFit.socialManager.getLongestStreak()
+    }
+
+    @ViewBuilder
+    private var recordsSection: some View {
+        let topRecords = Array(StrengthAnalytics.personalRecords(from: currentHistory).prefix(3))
+        BFSectionRule(
+            label: "Personal records",
+            trailing: topRecords.isEmpty ? nil : "\(topRecords.count) top lifts"
+        )
+        if topRecords.isEmpty {
+            BFLedgerRow(
+                systemImage: "medal.fill",
+                title: "Keep training",
+                meta: "Personal records appear here"
+            ) {
+                EmptyView()
+            }
+        } else {
+            ForEach(topRecords) { record in
+                let displayWeight = weightUnit.convert(record.heaviestWeightKg, from: .kg)
+                let est1RM = weightUnit.convert(record.bestEstimated1RMKg, from: .kg)
+                BFLedgerRow(
+                    systemImage: "medal.fill",
+                    title: record.exerciseName,
+                    meta: "Best \(BFFormat.trimmed(displayWeight)) \(weightUnit.rawValue) × \(record.bestRepsAtHeaviest)"
+                ) {
+                    BFLedgerTrailing(
+                        value: BFFormat.trimmed(est1RM),
+                        meta: "est 1RM \(weightUnit.rawValue)"
+                    )
+                }
+            }
+        }
     }
 
     // MARK: - Slab

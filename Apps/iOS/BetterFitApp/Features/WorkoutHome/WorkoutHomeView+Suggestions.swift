@@ -61,7 +61,6 @@ extension WorkoutHomeView {
         return entries.map { entry in
             let planned = entry.lastWorkout.toPlannedExercises()
             let loggedMinutes: Int = {
-                if let target = planManager?.configuredDurationMinutes { return target }
                 if let duration = entry.lastWorkout.duration, duration.isFinite, duration > 0 {
                     return max(1, Int((duration / 60.0).rounded()))
                 }

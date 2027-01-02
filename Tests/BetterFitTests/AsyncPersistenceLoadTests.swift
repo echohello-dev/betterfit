@@ -427,8 +427,10 @@ struct AsyncPersistenceLoadTests {
         let loaded = await events.first { $0 === app }
         return try #require(loaded)
     }
+}
 
-    private final class PartialPersistenceService: PersistenceProtocol, WorkoutProgressOwner {
+private extension AsyncPersistenceLoadTests {
+    final class PartialPersistenceService: PersistenceProtocol, WorkoutProgressOwner {
         var progressAccountID: UUID? { profileID }
         var progressRoot: URL?
         var failure: String?
@@ -683,7 +685,6 @@ extension AsyncPersistenceLoadTests {
         }
     }
 }
-
 // MARK: - Custom persistence
 
 extension AsyncPersistenceLoadTests {

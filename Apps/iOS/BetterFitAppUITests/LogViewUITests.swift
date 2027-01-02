@@ -61,20 +61,20 @@ final class LogViewUITests: XCTestCase {
         XCTAssertTrue(addRow.isHittable, "Log a past workout row should be tappable")
         addRow.tap()
 
-        // The sheet's content is a bare Text and iOS 26 does not expose it as a
-        // Sheet element (app.sheets stays empty), so assert the label appears a
-        // second time: once for the add-row button, once for the sheet content.
-        let sheetContent = app.staticTexts.matching(
-            NSPredicate(format: "label == %@", "Log a past workout")
+        XCTAssertTrue(
+            app.navigationBars["Log Past Workout"].waitForExistence(timeout: 5),
+            "Log Past Workout sheet should open"
         )
-        let sheetPresented = expectation(
-            for: NSPredicate(format: "count == 2"),
-            evaluatedWith: sheetContent
+        XCTAssertTrue(
+            app.buttons["log-past-save"].exists,
+            "Save button should be present in Log Past Workout sheet"
         )
-        wait(for: [sheetPresented], timeout: 3)
 
-        app.swipeDown(velocity: .fast)
-        sleep(1)
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(
+            app.navigationBars["Log Past Workout"].waitForExistence(timeout: 2),
+            "Cancel should dismiss Log Past Workout sheet"
+        )
     }
 
     // MARK: - Partial Workout Inspection, Relaunch Persistence, and Units

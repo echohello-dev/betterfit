@@ -14,6 +14,8 @@ struct WorkoutSummaryData {
     /// session's logged sets and `BetterFit`'s recovery map. Empty when it
     /// cannot be derived — the summary hides the section rather than faking it.
     var recoveryEffects: [(muscle: String, from: Int, to: Int)] = []
+    /// New personal records set during this workout compared to prior history.
+    var detectedPRs: [DetectedWorkoutPR] = []
 }
 
 struct WorkoutSummaryExercise: Identifiable {
@@ -90,9 +92,33 @@ struct WorkoutSummaryView: View {
             }
             .buttonStyle(.plain)
             Spacer()
+            ShareLink(item: shareSummaryText) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(BFColors.textPrimary(for: colorScheme))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Share workout summary")
+            .accessibilityIdentifier("workout-summary-share")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+    }
+
+    private var shareSummaryText: String {
+        var lines = [
+            "BetterFit · \(data.name)",
+            "\(durationLabel) · \(volumeShort(data.volume)) \(weightUnit.rawValue) · \(data.sets) sets"
+        ]
+        let prCount = data.exercises.filter(\.isPR).count
+        if prCount > 0 {
+            lines.append("New Personal Records: \(prCount)")
+        }
+        for ex in data.exercises where ex.setsDone > 0 {
+            let prTag = ex.isPR ? " [PR]" : ""
+            lines.append("• \(ex.name): \(ex.setsDone) sets (best \(ex.best))\(prTag)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Slab
@@ -142,7 +168,11 @@ struct WorkoutSummaryView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             let prs = data.exercises.filter(\.isPR)
-            if !prs.isEmpty {
+            if !data.detectedPRs.isEmpty {
+                BFSectionRule(label: "New records", trailing: "\(data.detectedPRs.count)")
+                WorkoutPRBadgesStrip(prs: data.detectedPRs, unit: weightUnit)
+                    .padding(.vertical, BFSpacing.sm)
+            } else if !prs.isEmpty {
                 BFSectionRule(label: "New records", trailing: "\(prs.count)")
                 ForEach(prs) { ex in
                     BFLedgerRow(

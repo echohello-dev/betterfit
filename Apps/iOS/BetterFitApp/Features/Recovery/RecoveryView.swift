@@ -9,13 +9,15 @@ struct RecoveryView: View {
     let theme: AppTheme
 
     @State private var map: BodyMapRecovery = .init()
+    @State private var overrideTarget: RecoveryOverrideTarget?
+    @AppStorage("recovery.mapMode") private var mapMode: RecoveryMapMode = .flat
 
     private var regions: [(region: BodyRegion, status: RecoveryStatus, percent: Int)] {
         BodyRegion.allCases
             .filter { $0 != .other }
             .map { region in
                 let status = map.regions[region] ?? betterFit.bodyMapManager.getRecoveryStatus(for: region)
-                let percent = Int((status.bfReadiness * 100).rounded())
+                let percent = Int(betterFit.bodyMapManager.readinessPercentage(for: region).rounded())
                 return (region, status, percent)
             }
             .sorted { $0.percent > $1.percent }
@@ -47,6 +49,16 @@ struct RecoveryView: View {
                     label: "Overall recovery",
                     note: recoveryNote
                 )
+
+                mapModeToggle
+                    .padding(.top, BFSpacing.xl)
+
+                bodyMap
+                    .frame(height: 280)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, BFSpacing.md)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("recovery-body-map")
 
                 spectrumStrip
                     .padding(.top, BFSpacing.xl)
@@ -91,6 +103,57 @@ struct RecoveryView: View {
             }
         }
         .onAppear { refresh() }
+        .sheet(item: $overrideTarget) { target in
+            MuscleRecoverySheet(
+                region: target.region,
+                regionName: regionName(target.region),
+                initialPercentage: betterFit.bodyMapManager.readinessPercentage(for: target.region)
+            ) { percentage in
+                betterFit.bodyMapManager.setManualRecovery(for: target.region, percentage: percentage)
+                refresh()
+            }
+        }
+    }
+
+    // MARK: - Body Map
+
+    private var mapModeToggle: some View {
+        HStack(spacing: BFSpacing.md) {
+            Text(mapMode == .flat ? "Front · Back" : "Drag to rotate")
+                .font(BFTypography.eyebrow)
+                .textCase(.uppercase)
+                .tracking(BFTypography.labelTracking)
+                .foregroundStyle(BFColors.textTertiary(for: colorScheme))
+
+            Spacer(minLength: 0)
+
+            Picker("Body map style", selection: $mapMode) {
+                ForEach(RecoveryMapMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 112)
+            .accessibilityIdentifier("recovery-map-mode")
+        }
+    }
+
+    @ViewBuilder
+    private var bodyMap: some View {
+        switch mapMode {
+        case .flat:
+            RecoveryBodyMap(
+                regions: map.regions,
+                highlightedRegion: overrideTarget?.region,
+                onSelectRegion: selectRegion
+            )
+        case .model:
+            RecoveryBodyMap3D(regions: map.regions, onSelectRegion: selectRegion)
+        }
+    }
+
+    private func selectRegion(_ region: BodyRegion) {
+        overrideTarget = RecoveryOverrideTarget(region: region)
     }
 
     // MARK: - Spectrum
@@ -119,6 +182,17 @@ struct RecoveryView: View {
     // MARK: - Row
 
     private func recoveryRow(_ item: (region: BodyRegion, status: RecoveryStatus, percent: Int)) -> some View {
+        Button {
+            overrideTarget = RecoveryOverrideTarget(region: item.region)
+        } label: {
+            recoveryRowContent(item)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("recovery-row-\(item.region.rawValue)")
+    }
+
+    private func recoveryRowContent(_ item: (region: BodyRegion, status: RecoveryStatus, percent: Int)) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: regionIcon(item.region))
@@ -139,8 +213,9 @@ struct RecoveryView: View {
                 Text("\(item.percent)%")
                     .font(BFTypography.subheadlineEmphasis)
                     .monospacedDigit()
+                    .lineLimit(1)
                     .foregroundStyle(BFColors.textPrimary(for: colorScheme))
-                    .frame(width: 42, alignment: .trailing)
+                    .frame(minWidth: 48, alignment: .trailing)
             }
 
             BFBar(progress: Double(item.percent) / 100.0, color: item.status.bfColor(for: colorScheme))
@@ -177,7 +252,10 @@ struct RecoveryView: View {
     }
 
     private func refresh() {
-        map = betterFit.bodyMapManager.getRecoveryMap()
+        let latest = betterFit.bodyMapManager.getRecoveryMap()
+        withAnimation(.easeInOut(duration: 0.35)) {
+            map = latest
+        }
     }
 
     private func regionName(_ region: BodyRegion) -> String {
@@ -201,6 +279,27 @@ struct RecoveryView: View {
         case .core: return "figure.core.training"
         case .legs: return "figure.run"
         case .other: return "circle"
+        }
+    }
+}
+
+// MARK: - Supporting Types
+
+private struct RecoveryOverrideTarget: Identifiable {
+    let region: BodyRegion
+    var id: String { region.rawValue }
+}
+
+private enum RecoveryMapMode: String, CaseIterable, Identifiable {
+    case flat
+    case model
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .flat: return "2D"
+        case .model: return "3D"
         }
     }
 }
