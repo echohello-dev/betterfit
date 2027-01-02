@@ -77,9 +77,9 @@ enum Exercise3DArchetype: String, CaseIterable, Sendable {
     var cameraFraming: Exercise3DCameraFraming {
         switch self {
         case .benchPress:
-            return Exercise3DCameraFraming(position: vec(2.05, 1.24, 1.62), target: vec(0, 0.64, 0.02))
+            return Exercise3DCameraFraming(position: vec(1.88, 1.38, 1.54), target: vec(0, 0.70, -0.06))
         case .inclinePress:
-            return Exercise3DCameraFraming(position: vec(2.05, 1.38, 1.72), target: vec(0, 0.78, 0.02))
+            return Exercise3DCameraFraming(position: vec(2.05, 1.42, 1.72), target: vec(0, 0.80, -0.02))
         case .pullUp:
             return Exercise3DCameraFraming(position: vec(2.15, 1.56, 2.50), target: vec(0, 1.44, 0))
         case .pushUp, .plank:
@@ -218,22 +218,22 @@ enum Exercise3DMaterials {
         return mat
     }
 
-    static func athleteBody() -> SCNMaterial { pbr(rgb(0.20, 0.22, 0.26), 0.56, 0.08) }
-    static func athleteTrim() -> SCNMaterial { pbr(rgb(0.11, 0.12, 0.15), 0.44, 0.18) }
+    static func athleteBody() -> SCNMaterial { pbr(rgb(0.145, 0.155, 0.180), 0.68, 0.02) }
+    static func athleteTrim() -> SCNMaterial { pbr(rgb(0.085, 0.090, 0.105), 0.56, 0.06) }
     static func activeMuscle() -> SCNMaterial {
-        pbr(brandYellow, 0.36, 0.10, glow: brandYellow.withAlphaComponent(0.38))
+        pbr(brandYellow, 0.46, 0.04, glow: brandYellow.withAlphaComponent(0.16))
     }
-    static func chrome() -> SCNMaterial { pbr(rgb(0.84, 0.86, 0.90), 0.18, 0.92) }
-    static func matteSteel() -> SCNMaterial { pbr(rgb(0.13, 0.14, 0.17), 0.34, 0.72) }
-    static func bumperRubber() -> SCNMaterial { pbr(rgb(0.09, 0.10, 0.12), 0.80, 0.04) }
-    static func benchLeather() -> SCNMaterial { pbr(rgb(0.15, 0.16, 0.19), 0.64, 0.05) }
+    static func chrome() -> SCNMaterial { pbr(rgb(0.76, 0.79, 0.84), 0.20, 0.90) }
+    static func matteSteel() -> SCNMaterial { pbr(rgb(0.10, 0.11, 0.13), 0.38, 0.68) }
+    static func bumperRubber() -> SCNMaterial { pbr(rgb(0.075, 0.080, 0.095), 0.82, 0.03) }
+    static func benchLeather() -> SCNMaterial { pbr(rgb(0.11, 0.12, 0.14), 0.68, 0.04) }
     static func yellowAccent() -> SCNMaterial {
-        pbr(brandYellow, 0.35, 0.25, glow: brandYellow.withAlphaComponent(0.14))
+        pbr(brandYellow, 0.38, 0.20, glow: brandYellow.withAlphaComponent(0.10))
     }
-    static func studioFloor(isDark: Bool) -> SCNMaterial { pbr(floorColor(isDark: isDark), 0.88, 0.04) }
-    static func floorColor(isDark: Bool) -> UIColor { isDark ? rgb(0.085, 0.088, 0.104) : rgb(0.905, 0.898, 0.878) }
+    static func studioFloor(isDark: Bool) -> SCNMaterial { pbr(floorColor(isDark: isDark), 0.94, 0.02) }
+    static func floorColor(isDark: Bool) -> UIColor { isDark ? rgb(0.022, 0.024, 0.030) : rgb(0.915, 0.908, 0.890) }
     static func stageBackgroundColor(isDark: Bool) -> UIColor {
-        isDark ? rgb(0.068, 0.070, 0.084) : rgb(0.945, 0.938, 0.916)
+        isDark ? rgb(0.032, 0.034, 0.040) : rgb(0.952, 0.946, 0.928)
     }
 }
 
@@ -244,13 +244,13 @@ private enum Exercise3DStudioBuilder {
         let key = SCNLight()
         key.type = .spot
         key.color = UIColor(red: 1.0, green: 0.985, blue: 0.96, alpha: 1.0)
-        key.intensity = isDark ? 1180 : 1080
+        key.intensity = isDark ? 820 : 940
         key.spotInnerAngle = 28
         key.spotOuterAngle = 68
         key.castsShadow = true
         key.shadowRadius = 4.0
         key.shadowSampleCount = 8
-        key.shadowColor = UIColor.black.withAlphaComponent(0.32)
+        key.shadowColor = UIColor.black.withAlphaComponent(0.42)
         let keyNode = SCNNode()
         keyNode.light = key
         keyNode.position = vec(2.4, 3.8, 2.8)
@@ -258,8 +258,8 @@ private enum Exercise3DStudioBuilder {
 
         let rim = SCNLight()
         rim.type = .directional
-        rim.color = UIColor(red: 0.72, green: 0.84, blue: 1.0, alpha: 1.0)
-        rim.intensity = isDark ? 680 : 420
+        rim.color = UIColor(red: 0.78, green: 0.86, blue: 1.0, alpha: 1.0)
+        rim.intensity = isDark ? 480 : 380
         let rimNode = SCNNode()
         rimNode.light = rim
         rimNode.position = vec(-2.4, 2.6, -2.8)
@@ -268,7 +268,7 @@ private enum Exercise3DStudioBuilder {
         let ambient = SCNLight()
         ambient.type = .ambient
         ambient.color = UIColor.white
-        ambient.intensity = isDark ? 340 : 540
+        ambient.intensity = isDark ? 165 : 440
         let ambientNode = SCNNode()
         ambientNode.light = ambient
 
@@ -289,15 +289,18 @@ private enum Exercise3DStudioBuilder {
 
     static func buildStage(in scene: SCNScene, floorMaterial: SCNMaterial, isDark: Bool) {
         let floor = SCNFloor()
-        floor.reflectivity = isDark ? 0.04 : 0.02
+        floor.reflectivity = isDark ? 0.025 : 0.015
         floor.materials = [floorMaterial]
         scene.rootNode.addChildNode(SCNNode(geometry: floor))
+        scene.fogStartDistance = 3.2
+        scene.fogEndDistance = 6.8
+        scene.fogColor = Exercise3DMaterials.stageBackgroundColor(isDark: isDark)
         let ring = scene.rootNode.addMesh(
-            SCNTorus(ringRadius: 0.92, pipeRadius: 0.006),
+            SCNTorus(ringRadius: 0.92, pipeRadius: 0.005),
             Exercise3DMaterials.yellowAccent(),
             at: vec(0, 0.004, 0)
         )
-        ring.opacity = isDark ? 0.38 : 0.48
+        ring.opacity = isDark ? 0.28 : 0.42
     }
 }
 
@@ -335,7 +338,7 @@ enum Exercise3DRigBuilder {
             stageFloorMaterial: floorMat, lights: lights, cameraNode: cameraNode
         )
 
-        assembleHierarchy(rig: rig, body: bodyMat, trim: trimMat, yellow: yellowMat, matFor: matFor)
+        assembleHierarchy(rig: rig, body: bodyMat, trim: trimMat, matFor: matFor)
         Exercise3DStudioBuilder.buildStage(in: scene, floorMaterial: floorMat, isDark: isDark)
         Exercise3DEquipmentBuilder.build(style: equipment, rig: rig)
 
@@ -346,18 +349,19 @@ enum Exercise3DRigBuilder {
     }
 
     static func updateLighting(for rig: Exercise3DRigNodes, scene: SCNScene, isDark: Bool) {
-        scene.background.contents = Exercise3DMaterials.stageBackgroundColor(isDark: isDark)
+        let background = Exercise3DMaterials.stageBackgroundColor(isDark: isDark)
+        scene.background.contents = background
+        scene.fogColor = background
         rig.stageFloorMaterial.diffuse.contents = Exercise3DMaterials.floorColor(isDark: isDark)
-        rig.lights.ambient.light?.intensity = isDark ? 340 : 540
-        rig.lights.key.light?.intensity = isDark ? 1180 : 1080
-        rig.lights.rim.light?.intensity = isDark ? 680 : 420
+        rig.lights.ambient.light?.intensity = isDark ? 165 : 440
+        rig.lights.key.light?.intensity = isDark ? 820 : 940
+        rig.lights.rim.light?.intensity = isDark ? 480 : 380
     }
 
     private static func assembleHierarchy(
         rig: Exercise3DRigNodes,
         body: SCNMaterial,
         trim: SCNMaterial,
-        yellow: SCNMaterial,
         matFor: (Exercise3DMuscleZone) -> SCNMaterial
     ) {
         rig.rigRoot.addChildNode(rig.pelvis)
@@ -368,12 +372,10 @@ enum Exercise3DRigBuilder {
         rig.spineUpper.addChildNode(rig.neck)
         rig.neck.addMesh(SCNCylinder(radius: 0.052, height: 0.095), body, at: vec(0, 0.045, 0))
 
-        rig.head.position = vec(0, 0.090, 0)
+        rig.head.position = vec(0, 0.085, 0)
         rig.neck.addChildNode(rig.head)
-        rig.head.addMesh(SCNSphere(radius: 0.098), body, at: vec(0, 0.095, 0.006), scale: vec(0.88, 1.08, 0.98))
-        rig.head.addMesh(box(0.118, 0.075, 0.115, 0.032), body, at: vec(0, 0.044, 0.032))
-        rig.head.addMesh(box(0.138, 0.022, 0.045, 0.010), trim, at: vec(0, 0.108, 0.082))
-        rig.head.addMesh(box(0.090, 0.007, 0.010, 0.003), yellow, at: vec(0, 0.108, 0.104))
+        rig.head.addMesh(SCNSphere(radius: 0.098), body, at: vec(0, 0.098, 0.006), scale: vec(0.86, 1.08, 0.98))
+        rig.head.addMesh(SCNSphere(radius: 0.072), body, at: vec(0, 0.042, 0.028), scale: vec(0.92, 0.72, 0.96))
 
         rig.left.shoulder.position = vec(shoulderOffsetX, shoulderOffsetY, 0)
         rig.right.shoulder.position = vec(-shoulderOffsetX, shoulderOffsetY, 0)
@@ -681,7 +683,7 @@ enum Exercise3DPoseSolver {
         to rig: Exercise3DRigNodes
     ) {
         resetJoints(rig)
-        let glowIntensity = 0.28 + 0.34 * CGFloat(phase)
+        let glowIntensity = 0.10 + 0.24 * CGFloat(phase)
         rig.activeMuscleMaterial.emission.contents = Exercise3DMaterials.brandYellow.withAlphaComponent(glowIntensity)
 
         switch archetype {
@@ -776,19 +778,23 @@ private enum Exercise3DUpperBodyPoses {
     }
 
     private static func poseBenchPress(_ rig: Exercise3DRigNodes, phase: Float) {
-        rig.pelvis.position = vec(0, 0.505, 0.14)
+        // Supine on top of the flat bench pad (top y = 0.441); gentle thoracic arch keeps head & back above pad.
+        rig.pelvis.position = vec(0, 0.545, 0.22)
         rig.pelvis.eulerAngles = vec(-.pi / 2, 0, 0)
-        rig.spineLower.eulerAngles.x = -0.06
-        rig.spineUpper.eulerAngles.x = -0.05
-        rig.neck.eulerAngles.x = 0.08
+        rig.spineLower.eulerAngles.x = 0.05
+        rig.spineUpper.eulerAngles.x = -0.02
+        rig.neck.eulerAngles.x = 0.06
         for (limb, side): (Exercise3DLimbSide, Float) in [(rig.left, 1), (rig.right, -1)] {
-            limb.hip.eulerAngles = vec(0.42, 0, side * 0.12)
-            limb.knee.eulerAngles = vec(1.12, 0, 0)
-            limb.foot.eulerAngles = vec(0.04, 0, 0)
+            limb.hip.eulerAngles = vec(0.46, 0, side * 0.14)
+            limb.knee.eulerAngles = vec(1.16, 0, 0)
+            limb.foot.eulerAngles = vec(0.02, 0, 0)
+            // Keep forearms stacked vertically under the barbell throughout eccentric & concentric phases.
             limb.shoulder.eulerAngles = vec(
-                lerp3D(-1.54, -0.34, phase), side * lerp3D(0.06, -0.36, phase), side * lerp3D(0.16, 0.88, phase)
+                lerp3D(-1.55, -0.52, phase),
+                side * lerp3D(0.04, 0.20, phase),
+                side * lerp3D(0.16, 0.62, phase)
             )
-            limb.elbow.eulerAngles = vec(lerp3D(-0.10, -1.62, phase), 0, 0)
+            limb.elbow.eulerAngles = vec(lerp3D(-0.08, -1.24, phase), 0, 0)
         }
     }
 

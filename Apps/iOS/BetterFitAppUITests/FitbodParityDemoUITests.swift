@@ -33,12 +33,27 @@ final class FitbodParityDemoUITests: XCTestCase {
         attachScreenshot("02-workout-customizer")
         app.buttons["Cancel"].tap()
 
-        // 2. Active Workout Pro Tools (Plate Calculator, Set Types, Exertion)
+        // 2. Active Workout Pro Tools (3D Animated Exercise Model + Plate Calculator)
         let startButton = app.buttons["Start workout"]
         XCTAssertTrue(startButton.waitForExistence(timeout: 5))
         startButton.tap()
         XCTAssertTrue(app.buttons["session-primary-action"].waitForExistence(timeout: 8))
         attachScreenshot("03-active-workout-pro-tools")
+
+        // Switch exercise demo to real-time interactive 3D Model and verify/capture it
+        let styleToggle = app.buttons["exercise-demo-source-toggle"]
+        if styleToggle.waitForExistence(timeout: 4) {
+            styleToggle.tap()
+            let model3DOption = app.buttons["3D Model"]
+            if model3DOption.waitForExistence(timeout: 3) {
+                model3DOption.tap()
+                XCTAssertTrue(
+                    app.descendants(matching: .any)["exercise-3d-player"].waitForExistence(timeout: 5),
+                    "Interactive 3D exercise model should render"
+                )
+                attachScreenshot("03b-active-workout-3d-model")
+            }
+        }
 
         let plateButton = app.buttons["session-plate-calculator"]
         XCTAssertTrue(plateButton.waitForExistence(timeout: 5), "Plate calculator action should exist")
@@ -53,10 +68,21 @@ final class FitbodParityDemoUITests: XCTestCase {
             backToPlan.tap()
         }
 
-        // 3. Body Recovery Map + Manual Override
+        // 3. Body Recovery Map (Realistic 2D + Interactive 3D + Manual Override)
         tabBar.buttons["Body"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["recovery-body-map"].waitForExistence(timeout: 5))
         attachScreenshot("05-recovery-body-map")
+
+        let modeControl = app.segmentedControls["recovery-map-mode"]
+        if modeControl.waitForExistence(timeout: 4), modeControl.buttons["3D"].exists {
+            modeControl.buttons["3D"].tap()
+            XCTAssertTrue(
+                app.descendants(matching: .any)["recovery-body-map"].waitForExistence(timeout: 5),
+                "Interactive 3D body map should render"
+            )
+            attachScreenshot("05b-recovery-body-map-3d")
+            modeControl.buttons["2D"].tap()
+        }
 
         app.swipeUp()
         let chestRow = app.buttons["recovery-row-chest"]

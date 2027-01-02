@@ -187,7 +187,7 @@ private final class AnatomyRig3D {
 
     init() {
         for region in Self.trackedRegions {
-            let material = Self.makeMaterial(roughness: 0.5, metalness: 0.02)
+            let material = Self.makeMaterial(roughness: 0.56, metalness: 0.04)
             material.emission.intensity = Self.restingGlow
             muscleMaterials[region] = material
         }
@@ -210,7 +210,7 @@ private final class AnatomyRig3D {
 
     // MARK: Regions
 
-    static let restingGlow: CGFloat = 0.06
+    static let restingGlow: CGFloat = 0.02
 
     static func region(for node: SCNNode) -> BodyRegion? {
         var current: SCNNode? = node
@@ -233,7 +233,7 @@ private final class AnatomyRig3D {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = duration
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        baseMaterial.diffuse.contents = UIColor(white: scheme == .dark ? 0.16 : 0.30, alpha: 1)
+        baseMaterial.diffuse.contents = UIColor(white: scheme == .dark ? 0.13 : 0.28, alpha: 1)
         for (region, material) in muscleMaterials {
             let color = UIColor((regions[region] ?? .recovered).bfColor(for: scheme))
             material.diffuse.contents = color
@@ -392,40 +392,47 @@ private extension AnatomyRig3D {
     }
 
     func buildTorso() {
-        // Ribcage + chest plates live under `ribcage` so they expand together.
-        ellipsoid("base.chest", in: ribcage, at: SCNVector3(0, 0, 0), radii: SCNVector3(0.175, 0.25, 0.115))
+        // Ribcage + sculpted chest plates live under `ribcage` so they breathe together.
+        ellipsoid("base.chest", in: ribcage, at: SCNVector3(0, 0.01, -0.004), radii: SCNVector3(0.166, 0.245, 0.106))
         for side: Float in [-1, 1] {
             muscle(
                 .chest, in: ribcage,
-                at: SCNVector3(side * 0.076, 0.075, 0.074),
-                radii: SCNVector3(0.09, 0.066, 0.04),
-                euler: SCNVector3(0.12, side * 0.32, side * 0.14)
+                at: SCNVector3(side * 0.078, 0.078, 0.066),
+                radii: SCNVector3(0.092, 0.068, 0.046),
+                euler: SCNVector3(0.10, side * 0.28, side * 0.12)
             )
+            // Serratus / upper lateral rib transition
             muscle(
                 .core, in: root,
-                at: SCNVector3(side * 0.122, 1.09, 0.026),
-                radii: SCNVector3(0.042, 0.11, 0.072),
-                euler: SCNVector3(0, 0, side * 0.12)
+                at: SCNVector3(side * 0.114, 1.11, 0.020),
+                radii: SCNVector3(0.046, 0.122, 0.068),
+                euler: SCNVector3(0.04, side * 0.18, side * 0.14)
             )
         }
-        ellipsoid("base.core", in: root, at: SCNVector3(0, 1.06, 0), radii: SCNVector3(0.14, 0.17, 0.098))
-        ellipsoid("base.legs", in: root, at: SCNVector3(0, 0.94, -0.005), radii: SCNVector3(0.155, 0.1, 0.1))
+        ellipsoid("base.core", in: root, at: SCNVector3(0, 1.06, -0.004), radii: SCNVector3(0.132, 0.175, 0.092))
+        ellipsoid("base.legs", in: root, at: SCNVector3(0, 0.935, -0.006), radii: SCNVector3(0.152, 0.102, 0.098))
         buildAbs()
     }
 
     func buildAbs() {
-        // Three rows of rectus abdominis bellies sitting on the abdominal wall.
-        let rows: [(height: Float, depth: Float)] = [(1.172, 0.098), (1.114, 0.093), (1.056, 0.09)]
+        // Sculpted rectus abdominis wall with cohesive upper/mid/lower segments.
+        struct AbSegment { let height, depth, width, tall: Float }
+        let rows: [AbSegment] = [
+            AbSegment(height: 1.192, depth: 0.088, width: 0.044, tall: 0.036),
+            AbSegment(height: 1.132, depth: 0.086, width: 0.043, tall: 0.036),
+            AbSegment(height: 1.072, depth: 0.084, width: 0.040, tall: 0.036)
+        ]
         for row in rows {
             for side: Float in [-1, 1] {
                 muscle(
                     .core, in: root,
-                    at: SCNVector3(side * 0.03, row.height, row.depth),
-                    radii: SCNVector3(0.027, 0.026, 0.016)
+                    at: SCNVector3(side * 0.038, row.height, row.depth),
+                    radii: SCNVector3(row.width, row.tall, 0.020),
+                    euler: SCNVector3(0, side * 0.14, 0)
                 )
             }
         }
-        muscle(.core, in: root, at: SCNVector3(0, 0.99, 0.08), radii: SCNVector3(0.055, 0.04, 0.02))
+        muscle(.core, in: root, at: SCNVector3(0, 1.005, 0.076), radii: SCNVector3(0.068, 0.052, 0.024))
     }
 
     func buildBack() {
@@ -449,47 +456,54 @@ private extension AnatomyRig3D {
     }
 
     func buildArm(side: Float) {
-        muscle(.shoulders, in: root, at: SCNVector3(side * 0.205, 1.43, 0), radii: SCNVector3(0.068, 0.075, 0.07))
+        muscle(
+            .shoulders, in: root,
+            at: SCNVector3(side * 0.194, 1.425, 0.002),
+            radii: SCNVector3(0.062, 0.078, 0.064),
+            euler: SCNVector3(0, 0, side * 0.22)
+        )
 
         let upperArm = SCNNode()
-        upperArm.position = SCNVector3(side * 0.215, 1.42, 0)
-        upperArm.eulerAngles = SCNVector3(0, 0, side * 0.1)
+        upperArm.position = SCNVector3(side * 0.208, 1.41, 0)
+        upperArm.eulerAngles = SCNVector3(0, 0, side * 0.09)
         root.addChildNode(upperArm)
-        ellipsoid("base.arms", in: upperArm, at: SCNVector3(0, -0.14, 0), radii: SCNVector3(0.056, 0.15, 0.058))
-        muscle(.arms, in: upperArm, at: SCNVector3(0, -0.13, 0.028), radii: SCNVector3(0.044, 0.095, 0.04))
-        muscle(.arms, in: upperArm, at: SCNVector3(0, -0.12, -0.028), radii: SCNVector3(0.046, 0.11, 0.04))
+        ellipsoid("base.arms", in: upperArm, at: SCNVector3(0, -0.145, 0), radii: SCNVector3(0.050, 0.152, 0.052))
+        muscle(.arms, in: upperArm, at: SCNVector3(0, -0.135, 0.022), radii: SCNVector3(0.046, 0.105, 0.040))
+        muscle(.arms, in: upperArm, at: SCNVector3(0, -0.125, -0.024), radii: SCNVector3(0.048, 0.118, 0.042))
         ellipsoid("base.arms", in: upperArm, at: SCNVector3(0, -0.285, 0), radii: SCNVector3(0.038, 0.038, 0.038))
 
         let forearm = SCNNode()
         forearm.position = SCNVector3(0, -0.29, 0)
         forearm.eulerAngles = SCNVector3(-0.08, 0, 0)
         upperArm.addChildNode(forearm)
-        ellipsoid("base.arms", in: forearm, at: SCNVector3(0, -0.11, 0), radii: SCNVector3(0.038, 0.13, 0.036))
-        muscle(.arms, in: forearm, at: SCNVector3(0, -0.08, 0.006), radii: SCNVector3(0.043, 0.11, 0.04))
-        ellipsoid("base.arms", in: forearm, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.028, 0.06, 0.024))
-        roundedBox("base", in: forearm, at: SCNVector3(0, -0.3, 0), size: SCNVector3(0.05, 0.09, 0.026))
+        ellipsoid("base.arms", in: forearm, at: SCNVector3(0, -0.11, 0), radii: SCNVector3(0.036, 0.13, 0.035))
+        muscle(.arms, in: forearm, at: SCNVector3(0, -0.085, 0.005), radii: SCNVector3(0.042, 0.112, 0.039))
+        ellipsoid("base.arms", in: forearm, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.027, 0.06, 0.024))
+        roundedBox("base", in: forearm, at: SCNVector3(0, -0.3, 0), size: SCNVector3(0.048, 0.088, 0.024))
     }
 
     func buildLeg(side: Float) {
         let thigh = SCNNode()
-        thigh.position = SCNVector3(side * 0.09, 0.92, 0)
-        thigh.eulerAngles = SCNVector3(0, 0, side * 0.03)
+        thigh.position = SCNVector3(side * 0.092, 0.92, 0)
+        thigh.eulerAngles = SCNVector3(0, 0, side * 0.025)
         root.addChildNode(thigh)
-        ellipsoid("base.legs", in: thigh, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.09, 0.23, 0.095))
-        muscle(.legs, in: thigh, at: SCNVector3(side * 0.035, -0.2, 0.03), radii: SCNVector3(0.05, 0.17, 0.06))
-        muscle(.legs, in: thigh, at: SCNVector3(0, -0.18, 0.055), radii: SCNVector3(0.04, 0.16, 0.04))
-        muscle(.legs, in: thigh, at: SCNVector3(-side * 0.035, -0.3, 0.045), radii: SCNVector3(0.04, 0.07, 0.04))
-        muscle(.legs, in: thigh, at: SCNVector3(0, -0.2, -0.045), radii: SCNVector3(0.07, 0.18, 0.055))
+        ellipsoid("base.legs", in: thigh, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.082, 0.228, 0.086))
+        // Sculpted quadriceps (vastus lateralis, rectus femoris, vastus medialis) wrapping seamlessly
+        muscle(.legs, in: thigh, at: SCNVector3(side * 0.032, -0.185, 0.026), radii: SCNVector3(0.060, 0.182, 0.066))
+        muscle(.legs, in: thigh, at: SCNVector3(0, -0.175, 0.048), radii: SCNVector3(0.056, 0.178, 0.052))
+        muscle(.legs, in: thigh, at: SCNVector3(-side * 0.032, -0.275, 0.038), radii: SCNVector3(0.048, 0.098, 0.048))
+        muscle(.legs, in: thigh, at: SCNVector3(0, -0.195, -0.040), radii: SCNVector3(0.074, 0.188, 0.060))
         ellipsoid("base.legs", in: thigh, at: SCNVector3(0, -0.42, 0.005), radii: SCNVector3(0.052, 0.052, 0.052))
 
         let shin = SCNNode()
         shin.position = SCNVector3(0, -0.42, 0)
         thigh.addChildNode(shin)
-        ellipsoid("base.legs", in: shin, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.052, 0.2, 0.054))
-        muscle(.legs, in: shin, at: SCNVector3(0, -0.12, -0.03), radii: SCNVector3(0.056, 0.12, 0.05))
-        muscle(.legs, in: shin, at: SCNVector3(side * 0.015, -0.15, 0.03), radii: SCNVector3(0.025, 0.11, 0.025))
+        ellipsoid("base.legs", in: shin, at: SCNVector3(0, -0.2, 0), radii: SCNVector3(0.048, 0.2, 0.050))
+        // Gastrocnemius & tibialis anterior
+        muscle(.legs, in: shin, at: SCNVector3(0, -0.13, -0.026), radii: SCNVector3(0.058, 0.136, 0.054))
+        muscle(.legs, in: shin, at: SCNVector3(side * 0.016, -0.16, 0.026), radii: SCNVector3(0.034, 0.130, 0.034))
         ellipsoid("base", in: shin, at: SCNVector3(0, -0.4, 0), radii: SCNVector3(0.03, 0.03, 0.03))
-        roundedBox("base", in: shin, at: SCNVector3(0, -0.445, 0.05), size: SCNVector3(0.08, 0.05, 0.22))
+        roundedBox("base", in: shin, at: SCNVector3(0, -0.445, 0.05), size: SCNVector3(0.078, 0.048, 0.215))
     }
 
     // MARK: Staging
@@ -508,11 +522,11 @@ private extension AnatomyRig3D {
     }
 
     func buildLights() {
-        addLight(.ambient, intensity: 260, euler: SCNVector3Zero)
-        // Key from the upper right front, fill from the left, rim from behind.
-        addLight(.directional, intensity: 1_100, euler: SCNVector3(-0.5, 0.45, 0))
-        addLight(.directional, intensity: 420, euler: SCNVector3(-0.2, -0.75, 0))
-        addLight(.directional, intensity: 950, euler: SCNVector3(-0.35, .pi, 0))
+        addLight(.ambient, intensity: 145, euler: SCNVector3Zero)
+        // Sculpted studio lighting: upper-right key, soft cool fill, crisp rim highlight.
+        addLight(.directional, intensity: 720, euler: SCNVector3(-0.55, 0.52, 0))
+        addLight(.directional, intensity: 260, euler: SCNVector3(-0.18, -0.82, 0))
+        addLight(.directional, intensity: 580, euler: SCNVector3(-0.35, .pi, 0))
     }
 
     func addLight(_ type: SCNLight.LightType, intensity: CGFloat, euler: SCNVector3) {
